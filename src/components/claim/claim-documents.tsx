@@ -19,11 +19,31 @@ export interface ClaimDocument {
  * Versi lama tetap ditampilkan, bukan ditimpa: PDF yang sudah terkirim ke pelanggan
  * harus tetap dapat ditelusuri apa isinya saat itu.
  */
-export function ClaimDocuments({ documents }: { documents: readonly ClaimDocument[] }) {
+export function ClaimDocuments({
+  documents,
+  pdf,
+}: {
+  readonly documents: readonly ClaimDocument[];
+  /** Hasil `pdfAvailability()`. Menjelaskan daftar kosong yang bukan karena belum waktunya. */
+  readonly pdf?: { readonly available: boolean; readonly reason: string | null };
+}) {
   if (documents.length === 0) {
+    // Kegagalan pencetakan terjadi di dalam `after()` dan hanya tercatat di log server.
+    // Di sinilah pengguna melihat akibatnya, jadi di sinilah sebabnya disebutkan.
+    if (pdf && !pdf.available) {
+      return (
+        <div className="space-y-1 rounded-lg border border-dashed border-amber-400/60 bg-amber-50 p-3 dark:bg-amber-950/30">
+          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+            Dokumen gagal diterbitkan portal.
+          </p>
+          <p className="text-sm text-amber-800 dark:text-amber-300">{pdf.reason}</p>
+        </div>
+      );
+    }
+
     return (
       <p className="text-sm text-muted-foreground">
-        Belum ada dokumen. PDF dicetak otomatis saat klaim dikirim dan saat disetujui.
+        Belum ada dokumen. PDF diterbitkan portal saat klaim dikirim dan saat disetujui.
       </p>
     );
   }

@@ -272,8 +272,8 @@ export async function amendClaim(claimId: string, input: unknown): Promise<Actio
       ok: true,
       message:
         changed.length === 1
-          ? "1 field diperbarui. Dokumen dicetak ulang."
-          : `${changed.length} field diperbarui. Dokumen dicetak ulang.`,
+          ? "1 field diperbarui. Dokumen sedang diterbitkan ulang."
+          : `${changed.length} field diperbarui. Dokumen sedang diterbitkan ulang.`,
     };
   } catch (error) {
     return failure(error);

@@ -435,7 +435,7 @@ export function ClaimForm({
 
         <span aria-live="polite" className="text-xs text-muted-foreground">
           {isAmend
-            ? "Perubahan langsung terbaca di CPAR, dan dokumennya dicetak ulang."
+            ? "Perubahan langsung terbaca di CPAR, dan dokumennya diterbitkan ulang."
             : isSaving
               ? "Menyimpan…"
               : savedAt

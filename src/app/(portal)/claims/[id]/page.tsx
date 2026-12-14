@@ -15,6 +15,7 @@ import { closureTiming } from "@/config/claim-status";
 import { StatusRail } from "@/components/shared/status-rail";
 import { ClaimTimeline, type TimelineEntry } from "@/components/claim/claim-timeline";
 import { ClaimDocuments } from "@/components/claim/claim-documents";
+import { pdfAvailability } from "@/lib/pdf";
 import { db } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { draftLabel } from "@/lib/numbering";
@@ -594,7 +595,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ClaimDocuments documents={documents} />
+          <ClaimDocuments documents={documents} pdf={pdfAvailability()} />
         </CardContent>
       </Card>
 
