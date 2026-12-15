@@ -2,7 +2,7 @@
   "name": "ncc-portal",
   "version": "0.1.0",
   "private": true,
-  "description": "NCC Portal — NIFCO Customer Claim (PT Nifco Indonesia)",
+  "description": "NCC Portal \u2014 NIFCO Customer Claim (PT Nifco Indonesia)",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -26,7 +26,6 @@
     "checkup": "node scripts/doctor.mjs",
     "repair": "node scripts/repair.mjs",
     "login:check": "tsx --tsconfig scripts/tsconfig.json scripts/login-check.mts",
-    "doctor": "node scripts/doctor.mjs",
     "mail:sink": "node scripts/mail-sink.mjs",
     "mail:test": "tsx --tsconfig scripts/tsconfig.json scripts/mail-test.mts",
     "mail:width": "tsx --tsconfig scripts/tsconfig.json scripts/mail-width.mts",

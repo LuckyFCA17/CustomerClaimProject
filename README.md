@@ -558,6 +558,7 @@ Dua pesan yang tampak menakutkan padahal bukan kegagalan:
 
 | Pesan | Artinya |
 |---|---|
+| `ERROR 2002 … Can't connect to local server through socket … (2)` | Perintah `mysql`/`mariadb` mencari **socket lokal** yang tidak ada, padahal servernya jalan dan melayani TCP. Tambahkan `--protocol=TCP -h 127.0.0.1 -P 3306` pada perintahnya. Yang gagal hanya klien baris perintah; portal memakai TCP dan tidak terpengaruh |
 | `Another MariaDB daemon already running` · `mysqld_safe … already exists` | MariaDB **sudah** jalan. Pastikan dengan `mysqladmin -u $(whoami) ping`, lalu lanjutkan |
 | `Starting mariadbd daemon … ended` segera setelah pesan di atas | Yang gagal adalah menyalakan server **kedua**, bukan yang pertama |
 
@@ -610,7 +611,6 @@ Tanpa itu foto tetap terunggah, hanya saja disimpan apa adanya tanpa diperkecil 
 | `pnpm env:init` | Membuat `.env` dari `.env.example` dan mengisi `AUTH_SECRET` |
 | `pnpm checkup` | Memeriksa folder, salinan liar, umur build, memori, `.env`, basis data, migrasi, seed, dan SMTP |
 | `pnpm repair` | Menyamakan isi folder dengan commit terakhir di remote dan membuang `.next`; `--dry-run` menunjukkan dulu |
-| `pnpm run doctor` | Nama lama `pnpm checkup`; **`pnpm doctor` tanpa `run` menjalankan pemeriksa milik pnpm, bukan portal** |
 | `pnpm boot` | **Perintah utama untuk memakai portal**: cek basis data dan keberadaan akun, `tsc` sebagai gerbang murah, build bila kode lebih baru, lalu `start`; `--force` memaksa build |
 | `pnpm serve` | `prisma generate` → migrasi → `build` → `start`; selalu membangun ulang |
 | `pnpm mail:sink` | Penangkap SMTP lokal di port 1025 + penampil email di 1080 |
