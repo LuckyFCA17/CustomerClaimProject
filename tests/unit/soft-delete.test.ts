@@ -5,11 +5,23 @@ import { filterNestedSoftDeletes, type SoftDeleteOptions } from "@/lib/soft-dele
 /**
  * Peta kecil buatan, bukan peta hasil pembangkit: yang diuji di sini perilaku
  * penelusurnya, bukan isi skema. Skema berubah; aturannya tidak.
+ *
+ * Bentuk daftar dan to-one keduanya hadir dengan sengaja. Versi pertama peta ini hanya
+ * memetakan nama relasi ke nama model, tanpa membedakan keduanya — dan karena itu tidak
+ * ada satu pun uji yang bisa menangkap `where` yang disuntikkan ke relasi to-one, yang
+ * ditolak Prisma dan merusak login portal.
  */
+const list = (target: string) => ({ target, list: true });
+const one = (target: string) => ({ target, list: false });
+
 const options: SoftDeleteOptions = {
   relations: {
-    Claim: { cpars: "Cpar", parts: "ClaimPart", customer: "Customer" },
-    Cpar: { sections: "CparSection", cftMembers: "CparCftMember", claim: "Claim" },
+    Claim: { cpars: list("Cpar"), parts: list("ClaimPart"), customer: one("Customer") },
+    Cpar: {
+      sections: list("CparSection"),
+      cftMembers: list("CparCftMember"),
+      claim: one("Claim"),
+    },
   },
   // CparCftMember sengaja di luar daftar: relasi yang bukan soft delete tidak disentuh.
   softDeleteModels: new Set(["Cpar", "ClaimPart", "Customer", "CparSection", "Claim"]),
@@ -36,8 +48,9 @@ describe("include dan select", () => {
     }) as { include: { cpars: { include: Record<string, unknown> } } };
 
     expect(out.include.cpars.include.sections).toEqual({ where: { deletedAt: null } });
-    // CparCftMember bukan model soft delete — dibiarkan apa adanya.
-    expect(out.include.cpars.include.cftMembers).toEqual({});
+    // CparCftMember bukan model soft delete — dibiarkan apa adanya, termasuk bentuknya:
+    // `true` tetap `true`, tidak diubah menjadi `{}` yang sepadan tetapi bukan aslinya.
+    expect(out.include.cpars.include.cftMembers).toBe(true);
   });
 
   it("tidak menyentuh kolom skalar", () => {

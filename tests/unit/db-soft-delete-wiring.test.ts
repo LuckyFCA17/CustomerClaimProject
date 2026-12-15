@@ -29,14 +29,46 @@ describe("prepareReadArgs", () => {
     expect(result.include.cpars.where).toEqual({ deletedAt: null });
   });
 
-  it("tetap menyaring relasi soft delete pada model yang bukan soft delete", () => {
+  it("tidak memberi deletedAt tingkat atas pada model yang bukan soft delete", () => {
     const result = prepareReadArgs("UserRole", "findMany", {
       include: { user: true },
-    }) as { where?: object; include: { user: { where: object } } };
+    }) as { where?: object; include: { user: unknown } };
 
-    // Tidak ada deletedAt tingkat atas: UserRole bukan model soft delete.
     expect(result.where).toBeUndefined();
-    expect(result.include.user.where).toEqual({ deletedAt: null });
+  });
+
+  it("TIDAK menyuntikkan where pada relasi to-one — Prisma menolaknya", () => {
+    /*
+     * Regresi untuk bug yang merusak login portal.
+     *
+     * `User.department` dan `UserRole.role` keduanya to-one. Prisma hanya menerima
+     * `select` pada include relasi to-one; mengirim `where` membuat SELURUH query gagal
+     * dengan "Unknown argument `where`" — bukan relasinya yang kosong, melainkan
+     * `user.findUnique` yang tidak jalan sama sekali, sehingga tidak ada yang bisa masuk
+     * ke portal.
+     *
+     * Ini bentuk query autentikasi yang sebenarnya, disalin dari jalur login.
+     */
+    const result = prepareReadArgs("User", "findUnique", {
+      where: { email: "a@b.c" },
+      include: {
+        department: { select: { code: true } },
+        roles: { include: { role: { select: { code: true } } } },
+      },
+    }) as {
+      include: {
+        department: { where?: unknown };
+        roles: { where?: unknown; include: { role: { where?: unknown } } };
+      };
+    };
+
+    // to-one: tidak boleh ada where sama sekali.
+    expect(result.include.department.where).toBeUndefined();
+    expect(result.include.roles.include.role.where).toBeUndefined();
+
+    // `roles` menunjuk UserRole, yang memang bukan model soft delete — jadi ia pun tidak
+    // disaring. Yang penting di sini: tidak ada `where` yang lolos ke tiga-tiganya.
+    expect(result.include.roles.where).toBeUndefined();
   });
 
   it("menyaring relasi di dalam where — jalur kebocoran izin visibleClaimsWhere", () => {
@@ -66,12 +98,29 @@ describe("prepareReadArgs", () => {
   });
 
   it("memetakan relasi lewat nama model tujuan, bukan nama bidang", () => {
-    // reviewedBy, ignoredBy, createdBy semuanya menunjuk User.
+    // parts → ClaimPart, cpars → Cpar: dua nama bidang berbeda, dua model berbeda,
+    // keduanya daftar dan keduanya soft delete.
     const result = prepareReadArgs("Claim", "findMany", {
-      include: { reviewedBy: true, productCategory: true },
-    }) as { include: { reviewedBy: { where: object }; productCategory: { where: object } } };
+      include: { parts: true, cpars: true },
+    }) as { include: { parts: { where: object }; cpars: { where: object } } };
 
-    expect(result.include.reviewedBy.where).toEqual({ deletedAt: null });
-    expect(result.include.productCategory.where).toEqual({ deletedAt: null });
+    expect(result.include.parts.where).toEqual({ deletedAt: null });
+    expect(result.include.cpars.where).toEqual({ deletedAt: null });
+  });
+
+  it("membiarkan relasi to-one ke model soft delete apa adanya", () => {
+    /*
+     * Konsekuensi yang disengaja dan harus terlihat: baris to-one yang sudah dihapus
+     * lunak **tetap terbaca**. Menyembunyikannya menuntut syarat pada induknya, dan itu
+     * akan menghilangkan baris induk itu sendiri — bukan menyembunyikan relasinya.
+     * Pemanggil yang peduli memeriksa `deletedAt` relasinya sendiri.
+     */
+    const result = prepareReadArgs("Claim", "findMany", {
+      include: { reviewedBy: true, productCategory: true, customer: true },
+    }) as { include: Record<string, unknown> };
+
+    expect(result.include.reviewedBy).toBe(true);
+    expect(result.include.productCategory).toBe(true);
+    expect(result.include.customer).toBe(true);
   });
 });

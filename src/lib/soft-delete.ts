@@ -15,7 +15,13 @@
  * Lihat docs/adr/0002-penyaringan-include-bertingkat.md.
  */
 
-export type RelationTargets = Readonly<Record<string, Readonly<Record<string, string>>>>;
+export interface RelationTarget {
+  readonly target: string;
+  /** `true` untuk relasi daftar; `false` untuk to-one. */
+  readonly list: boolean;
+}
+
+export type RelationTargets = Readonly<Record<string, Readonly<Record<string, RelationTarget>>>>;
 
 /** Operator filter relasi yang aman disisipi syarat tambahan. */
 const RELATION_FILTERS = ["some", "none", "is", "isNot"] as const;
@@ -73,16 +79,53 @@ function walkSelection(model: string, selection: unknown, options: SoftDeleteOpt
       continue;
     }
 
-    const soft = options.softDeleteModels.has(target);
+    const soft = options.softDeleteModels.has(target.target);
     const nested = isDict(value) ? value : {};
 
     const next: Dict = { ...nested };
-    if (soft) next.where = withDeletedAtNull(nested.where);
-    if (nested.where !== undefined && !soft) next.where = walkWhere(target, nested.where, options);
-    if (nested.select !== undefined) next.select = walkSelection(target, nested.select, options);
-    if (nested.include !== undefined) next.include = walkSelection(target, nested.include, options);
 
-    out[key] = next;
+    /*
+     * `where` hanya disuntikkan pada relasi **daftar**.
+     *
+     * Prisma menolak `where` pada include relasi to-one: `include: { department: … }`
+     * hanya menerima `select`, dan mengirimkannya membuat seluruh query gagal dengan
+     * "Unknown argument `where`" — bukan hanya relasi itu yang kosong, melainkan
+     * query-nya tidak jalan sama sekali.
+     *
+     * Itu pernah terjadi dan memakan waktu: login portal rusak karena
+     * `user.findUnique` memuat `department` dan `roles.role`, dan uji murni di sini
+     * justru mengukuhkannya — peta relasi buatan tangan waktu itu tidak membedakan
+     * daftar dari tunggal, jadi tidak ada yang bisa gagal.
+     *
+     * Akibatnya baris to-one yang sudah dihapus lunak **tetap terbaca** lewat include,
+     * dan itu memang tidak dapat ditutup di lapisan ini: menyembunyikannya menuntut
+     * syarat pada induknya, yang akan menghilangkan baris induk itu sendiri — bukan
+     * menyembunyikan relasinya. Pemanggil yang peduli harus memeriksa `deletedAt`
+     * relasinya sendiri. Lihat docs/adr/0002-penyaringan-include-bertingkat.md.
+     */
+    if (soft && target.list) next.where = withDeletedAtNull(nested.where);
+
+    if (nested.where !== undefined && !(soft && target.list)) {
+      next.where = walkWhere(target.target, nested.where, options);
+    }
+
+    if (nested.select !== undefined) {
+      next.select = walkSelection(target.target, nested.select, options);
+    }
+
+    if (nested.include !== undefined) {
+      next.include = walkSelection(target.target, nested.include, options);
+    }
+
+    /*
+     * Nilai asli dikembalikan bila tidak ada yang perlu diubah.
+     *
+     * Tanpa ini `include: { department: true }` berubah menjadi
+     * `include: { department: {} }` — sah bagi Prisma, tetapi mengubah argumen yang tidak
+     * perlu diubah. Ekstensi ini berjalan pada setiap pembacaan di seluruh portal, jadi
+     * perubahan yang tak berguna adalah perbedaan yang suatu saat harus dijelaskan.
+     */
+    out[key] = Object.keys(next).length === 0 ? value : next;
   }
 
   return out;
@@ -98,7 +141,9 @@ function walkCount(model: string, value: unknown, options: SoftDeleteOptions): u
   for (const [key, inner] of Object.entries(value.select)) {
     const target = fields[key];
 
-    if (!target || !options.softDeleteModels.has(target)) {
+    // `_count` hanya ada untuk relasi daftar, tetapi pemeriksaannya ditulis eksplisit:
+    // satu hari relasi tunggal bisa saja masuk ke sini lewat perubahan skema.
+    if (!target || !target.list || !options.softDeleteModels.has(target.target)) {
       select[key] = inner;
       continue;
     }
@@ -133,17 +178,28 @@ function walkWhere(model: string, where: unknown, options: SoftDeleteOptions): u
       continue;
     }
 
-    const soft = options.softDeleteModels.has(target);
+    const soft = options.softDeleteModels.has(target.target);
     const branch: Dict = { ...value };
 
+    /*
+     * Di sisi `where`, relasi to-one tetap disaring lewat `is`/`isNot`.
+     *
+     * Bedanya dengan include bukan kesewenangan: `where` adalah penyaring baris induk,
+     * dan Prisma memang menerima syarat relasi di sana untuk kedua bentuk. Yang ditolak
+     * hanyalah `where` di dalam `include`.
+     */
     for (const op of RELATION_FILTERS) {
       if (!(op in branch)) continue;
-      const inner = walkWhere(target, branch[op], options);
+      const inner = walkWhere(target.target, branch[op], options);
       branch[op] = soft ? withDeletedAtNull(inner) : inner;
     }
 
     if (UNSAFE_RELATION_FILTER in branch) {
-      branch[UNSAFE_RELATION_FILTER] = walkWhere(target, branch[UNSAFE_RELATION_FILTER], options);
+      branch[UNSAFE_RELATION_FILTER] = walkWhere(
+        target.target,
+        branch[UNSAFE_RELATION_FILTER],
+        options,
+      );
     }
 
     out[key] = branch;

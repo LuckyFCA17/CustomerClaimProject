@@ -21,6 +21,20 @@ gagal — kebalikan dari maksudnya, yaitu mengabaikan baris terhapus. Memperbaik
 `every` yang dibungkus ulang dengan `is` bertingkat, dan tidak ada pemanggil `every` di
 basis kode ini. Jadi ia dibiarkan apa adanya, didokumentasikan, bukan ditebak.
 
+Satu batas yang baru terlihat ketika portalnya benar-benar dijalankan: **relasi to-one
+tidak dapat disaring di sini sama sekali.** Prisma hanya menerima `select` pada include
+relasi to-one, dan mengirim `where` ke sana membuat seluruh query gagal dengan
+"Unknown argument `where`" — bukan relasinya yang kosong, melainkan query-nya tidak jalan.
+Itu merusak login portal, karena `user.findUnique` memuat `department` dan `roles.role`.
+
+Akibatnya baris to-one yang sudah dihapus lunak tetap terbaca lewat include, dan itu
+memang tidak dapat ditutup di lapisan ini: menyembunyikannya menuntut syarat pada induknya,
+yang akan menghilangkan baris induk itu sendiri. Pemanggil yang peduli memeriksa
+`deletedAt` relasinya sendiri. Sisi `where` tidak terkena batas ini — di sana `is`/`isNot`
+memang sah untuk relasi to-one, karena yang disaring adalah baris induk, bukan relasinya.
+
+Karena itu peta relasi yang dibangkitkan mencatat bentuknya, bukan hanya model tujuannya.
+
 ## Considered Options
 
 **`Prisma.dmmf` untuk peta relasinya.** Tidak tersedia: generator `prisma-client` di
@@ -39,6 +53,18 @@ menuntut filter yang ditulis tangan, dan penguraian TypeScript lewat regex rapuh
 
 Kelas bug berpindah dari 35 titik yang tidak diuji ke satu penelusur yang diuji. Celah
 pada penelusur berlaku di seluruh aplikasi sekaligus, jadi ia butuh ujinya sendiri.
+
+Dan satu kali celah itu memang terjadi, dengan cara yang pantas dicatat: peta relasi versi
+pertama hanya memetakan nama relasi ke nama model, tanpa membedakan daftar dari to-one.
+Uji murninya memakai peta buatan tangan yang menyalin bentuk itu, sehingga **tidak ada satu
+pun uji yang bisa gagal** — dua di antaranya bahkan menegaskan perilaku yang salah
+(`include.reviewedBy.where`). Typecheck lolos, 679 uji lolos, lint bersih, dan login portal
+tidak bisa dipakai sama sekali.
+
+Yang menemukannya bukan uji, melainkan menjalankan portalnya: build produksi, masuk dengan
+akun demo, dan membaca log server. Pelajarannya bukan "tambah uji" melainkan bahwa uji yang
+memakai tiruan sederhana dari sebuah antarmuka hanya menguji tiruan itu — batas sebenarnya
+ada di Prisma, dan tiruannya tidak memilikinya.
 
 Penyaring tingkat atas tetap dipaksakan, tetapi yang bertingkat **menghormati
 `deletedAt` yang ditulis pemanggil**. Bedanya disengaja: tidak ada jalur membaca baris

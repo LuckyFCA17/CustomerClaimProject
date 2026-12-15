@@ -47,8 +47,17 @@ for (const { name, body } of blocks) {
     const match = /^(\w+)\s+(\w+)(\[\])?(\?)?/.exec(trimmed);
     if (!match) continue;
 
-    const [, field, type] = match;
-    if (modelNames.has(type)) fields[field] = type;
+    const [, field, type, list] = match;
+
+    /*
+     * Sisi daftar dibedakan dari sisi tunggal, dan itu bukan hiasan.
+     *
+     * Prisma **menolak** `where` pada include relasi to-one: `include: { department: … }`
+     * hanya menerima `select`. Menyuntikkan `deletedAt: null` ke sana membuat seluruh
+     * query gagal dengan "Unknown argument `where`" — dan itu pernah terjadi: login
+     * portal rusak karena `user.findUnique` memuat `department` dan `roles.role`.
+     */
+    if (modelNames.has(type)) fields[field] = { target: type, list: Boolean(list) };
   }
 
   if (Object.keys(fields).length > 0) relations[name] = fields;
@@ -57,7 +66,7 @@ for (const { name, body } of blocks) {
 const body = Object.entries(relations)
   .map(([model, fields]) => {
     const entries = Object.entries(fields)
-      .map(([field, target]) => `    ${field}: "${target}",`)
+      .map(([field, { target, list }]) => `    ${field}: { target: "${target}", list: ${list} },`)
       .join("\n");
     return `  ${model}: {\n${entries}\n  },`;
   })
@@ -68,8 +77,20 @@ await writeFile(
   `// Dibangkitkan scripts/generate-soft-delete-relations.mjs — jangan disunting tangan.
 // Jalankan ulang bersama \`prisma generate\` setiap kali skema berubah.
 
+/** Satu relasi: model yang ditunjuknya, dan apakah bentuknya daftar. */
+export interface RelationTarget {
+  readonly target: string;
+  /**
+   * \`true\` untuk relasi daftar (\`Cpar[]\`), \`false\` untuk to-one.
+   *
+   * Pembedanya menentukan apakah \`where\` boleh disuntikkan ke dalam include: Prisma
+   * menolaknya pada relasi to-one.
+   */
+  readonly list: boolean;
+}
+
 /** Nama relasi pada tiap model, beserta model yang ditunjuknya. */
-export const RELATION_TARGETS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+export const RELATION_TARGETS: Readonly<Record<string, Readonly<Record<string, RelationTarget>>>> = {
 ${body}
 };
 `,
