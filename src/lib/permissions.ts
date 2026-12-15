@@ -22,7 +22,24 @@ export interface Actor {
 }
 
 export interface ClaimContext {
+  /**
+   * Status klaim yang sebenarnya. Dipakai pemeriksaan yang memang tentang klaimnya —
+   * `canViewClaim` menilai PUBLISHED dan IGNORED sebagai status yang terbuka bagi semua.
+   */
   readonly status: ClaimStatus;
+  /**
+   * Status yang dinilai matriks izin dan tabel transisi.
+   *
+   * Untuk aksi `claim.*` ia sama dengan `status`. Untuk aksi `cpar.*` dan `monitoring.*`
+   * ia berisi tahap CPAR yang sedang disentuh, dipetakan lewat `CPAR_STAGE_CLAIM_STATUS`.
+   *
+   * Dua nilai, karena sejak satu klaim dapat memiliki beberapa CPAR keduanya berbeda.
+   * `Claim.status` melaporkan CPAR yang paling tertinggal; menilai aksi atas **satu** CPAR
+   * dengan angka itu menolak pekerjaan yang sah — CPAR B yang masih ISSUED menahan klaim di
+   * CPAR_ISSUED, sehingga CPAR A yang sudah siap tidak dapat diverifikasi sama sekali.
+   * Namanya sengaja bukan `status`: ia memang bukan status klaim, dan tidak berpura-pura.
+   */
+  readonly gateStatus: ClaimStatus;
   readonly createdById: string;
   /**
    * Seluruh CPAR klaim ini — satu klaim dapat menerbitkan lebih dari satu.
@@ -74,6 +91,9 @@ export function toClaimContext(claim: {
 }): ClaimContext {
   return {
     status: claim.status,
+    // Konteks tingkat klaim: gerbangnya memang status klaim. Pembangun di
+    // actions/cpar-filling.ts dan actions/monitoring.ts menimpanya dengan tahap CPAR.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,
@@ -513,7 +533,7 @@ export function can(actor: Actor, action: Action, claim: ClaimContext | null = n
 
   if (rule.statuses !== null) {
     if (!claim) return false;
-    if (rule.statuses !== "ANY" && !rule.statuses.includes(claim.status)) return false;
+    if (rule.statuses !== "ANY" && !rule.statuses.includes(claim.gateStatus)) return false;
     if (!canViewClaim(actor, claim)) return false;
   }
 
@@ -552,10 +572,10 @@ export function assertCan(actor: Actor, action: Action, claim: ClaimContext | nu
     claim &&
     rule.statuses !== null &&
     rule.statuses !== "ANY" &&
-    !rule.statuses.includes(claim.status)
+    !rule.statuses.includes(claim.gateStatus)
   ) {
     throw new ForbiddenError(
-      `Tindakan ini tidak tersedia saat klaim berstatus ${claim.status}. ` +
+      `Tindakan ini tidak tersedia saat klaim berstatus ${claim.gateStatus}. ` +
         "Halaman Anda mungkin sudah tidak mutakhir — muat ulang untuk melihat keadaan terkini.",
       action,
     );

@@ -33,6 +33,8 @@ export default async function EditClaimPage({ params }: { params: Promise<{ id: 
 
   const context = {
     status: claim.status,
+    // Halaman ini menilai claim.update dan claim.amend — keduanya berlingkup klaim.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,

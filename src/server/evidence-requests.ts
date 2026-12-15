@@ -7,6 +7,7 @@ import {
   SECTION_LABEL,
   type EvidenceSlot,
 } from "@/lib/cpar";
+import { CPAR_STAGE_CLAIM_STATUS } from "@/lib/cpar-stage";
 import { db } from "@/lib/db";
 import type { EvidenceRequestRow } from "@/lib/evidence-requests";
 import { can, visibleClaimsWhere, type Actor, type ClaimContext } from "@/lib/permissions";
@@ -35,6 +36,7 @@ export async function loadEvidenceRequests(actor: Actor): Promise<EvidenceReques
     orderBy: [{ dueDate: "asc" }],
     select: {
       id: true,
+      status: true,
       cparNo: true,
       dueDate: true,
       responsibleDeptId: true,
@@ -82,6 +84,9 @@ export async function loadEvidenceRequests(actor: Actor): Promise<EvidenceReques
   for (const cpar of cpars) {
     const context: ClaimContext = {
       status: cpar.claim.status,
+      // Baris ini menilai cpar.evidence.upload — aksi berlingkup CPAR, jadi gerbangnya
+      // tahap CPAR itu sendiri. Lihat docs/adr/0001-gate-status-dari-tahap-cpar.md.
+      gateStatus: CPAR_STAGE_CLAIM_STATUS[cpar.status],
       createdById: cpar.claim.createdById,
       // Satu CPAR per baris: izin unggah dinilai atas CPAR yang barisnya menunjuk,
       // bukan atas gabungan seluruh CPAR klaimnya.

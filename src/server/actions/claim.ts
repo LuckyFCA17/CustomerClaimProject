@@ -56,6 +56,8 @@ type ClaimWithContext = Claim & {
 function toContext(claim: ClaimWithContext): ClaimContext {
   return {
     status: claim.status,
+    // Konteks tingkat klaim: gerbangnya status klaim itu sendiri.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,
