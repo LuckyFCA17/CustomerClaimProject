@@ -147,14 +147,10 @@ npm install -g pnpm
 mysql_install_db
 mariadbd-safe -u $(whoami) &
 sleep 5
-mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-# Dua akun, dan yang kedua bukan kelebihan: `mariadb-install-db` membuat akun anonim
-# ''@'localhost', dan dalam pencocokan akun MySQL host yang lebih spesifik menang. Akun
-# anonim itu membajak 'ncc'@'%' pada koneksi dari localhost, sehingga portal ditolak
-# dengan "Access denied for user 'ncc'@'localhost'" meski servernya menerima koneksi.
-mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
-mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost';"
-mysql -u $(whoami) -e "FLUSH PRIVILEGES;"
+# Basis data dan akunnya dibuat lewat `pnpm db:setup` di langkah 6, bukan dengan tangan.
+# Alasannya bukan kenyamanan: perintah `mysql` tanpa host memakai socket lokal, dan di
+# Termux socket itu sering tidak pernah dibuat — perintahnya berhenti dengan ERROR 2002
+# sebelum menyentuh server, dan keluarannya tidak menyerupai kegagalan penyiapan.
 
 # 3. Ambil kode ke folder bernama ncc-portal — bukan CustomerClaimProject.
 #    Namanya sengaja dibedakan: `git clone` yang tidak sengaja dijalankan dari dalam
@@ -178,7 +174,8 @@ node scripts/generate-soft-delete-relations.mjs
 # 5. Siapkan .env (AUTH_SECRET dibuatkan otomatis)
 pnpm env:init
 
-# 6. Terapkan migrasi tanpa schema-engine, lalu isi data awal
+# 6. Siapkan basis data dan akunnya, terapkan migrasi, lalu isi data awal
+pnpm db:setup
 pnpm db:apply-sql
 pnpm db:seed
 
@@ -205,14 +202,6 @@ pkg install mariadb
 mysql_install_db
 mariadbd-safe -u $(whoami) &
 sleep 5
-mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-# Dua akun, dan yang kedua bukan kelebihan: `mariadb-install-db` membuat akun anonim
-# ''@'localhost', dan dalam pencocokan akun MySQL host yang lebih spesifik menang. Akun
-# anonim itu membajak 'ncc'@'%' pada koneksi dari localhost, sehingga portal ditolak
-# dengan "Access denied for user 'ncc'@'localhost'" meski servernya menerima koneksi.
-mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
-mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost';"
-mysql -u $(whoami) -e "FLUSH PRIVILEGES;"
 
 # 2. Dependensi berubah: @prisma/adapter-mariadb + mariadb masuk, pg keluar
 pnpm install --ignore-scripts
@@ -225,7 +214,8 @@ node scripts/generate-soft-delete-relations.mjs
 #    Baris barunya:
 #      DATABASE_URL="mysql://ncc:ncc@127.0.0.1:3306/ncc_portal"
 
-# 4. Bangun skema dari nol di MariaDB, lalu isi data awal
+# 4. Siapkan basis data dan akunnya, bangun skema, lalu isi data awal
+pnpm db:setup
 pnpm db:apply-sql
 pnpm db:seed
 
@@ -609,6 +599,7 @@ Tanpa itu foto tetap terunggah, hanya saja disimpan apa adanya tanpa diperkecil 
 | `pnpm db:seed` | Mengisi data awal (idempotent) |
 | `pnpm db:studio` | Prisma Studio |
 | `pnpm db:reset` | Menghapus database dan menjalankan ulang migrasi + seed |
+| `pnpm db:setup` | Membuat basis data dan akun portal, lalu **membuktikan** portal bisa masuk; aman diulang. `--admin-user=`, `--admin-password=` bila akun pengelolanya bukan root |
 | `pnpm db:apply-sql` | Menerapkan migrasi tanpa schema-engine (untuk Termux); `--dry-run`, `--repair`, `--reset` |
 | `pnpm env:init` | Membuat `.env` dari `.env.example` dan mengisi `AUTH_SECRET` |
 | `pnpm checkup` | Memeriksa folder, salinan liar, umur build, memori, `.env`, basis data, migrasi, seed, dan SMTP |

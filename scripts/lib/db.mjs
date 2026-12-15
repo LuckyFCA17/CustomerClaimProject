@@ -114,7 +114,7 @@ function remedy(error) {
  * dengan `ER_CANNOT_RETRIEVE_RSA_KEY`, yang pesannya tidak menyebut obatnya sama sekali.
  * Jadi `allowPublicKeyRetrieval` pada query string diteruskan secara eksplisit di sini.
  */
-function parseUrl(connectionString) {
+export function parseUrl(connectionString) {
   const url = new URL(connectionString);
   const params = url.searchParams;
 

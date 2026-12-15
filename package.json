@@ -18,6 +18,7 @@
     "postinstall": "prisma generate && node scripts/generate-soft-delete-relations.mjs",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
+    "db:setup": "node scripts/db-setup.mjs",
     "db:migrate": "prisma migrate dev && node scripts/generate-soft-delete-relations.mjs",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
