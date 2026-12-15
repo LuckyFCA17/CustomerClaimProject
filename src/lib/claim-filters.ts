@@ -59,8 +59,13 @@ export const CLAIM_SORTS = {
   },
   // Enum status dideklarasikan menurut urutan alurnya, dan PostgreSQL mengurutkan enum
   // menurut urutan deklarasi — jadi ini benar-benar "dari draft sampai closed".
+  //
+  // Namanya "kronologis", bukan "urutan alur". Urutan di sini mengikuti waktu, sedangkan
+  // badge pada baris yang sama memakai peringkat "paling tertinggal" (CPAR_STAGE_ORDER),
+  // dan keduanya berbeda tepat pada pasangan REVISION/UNDER_VERIFICATION. Label lama
+  // terbaca sebagai "paling perlu dikerjakan" dan menjanjikan urutan yang bukan ini.
   "status-asc": {
-    label: "Status (urutan alur)",
+    label: "Status (kronologis)",
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
   },
 } as const satisfies Record<string, ClaimSort>;

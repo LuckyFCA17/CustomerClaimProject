@@ -91,7 +91,7 @@ const text = (value: string | null | undefined): CellValue => value?.trim() || n
 
 export const EXPORT_COLUMNS: readonly ExportColumn[] = [
   { header: "Claim No.", width: 20, value: (c) => text(c.claimNo) },
-  { header: "Status", width: 22, value: (c) => CLAIM_STATUS_META[c.status].label },
+  { header: "Status", width: 22, value: (c) => CLAIM_STATUS_META[c.status].sheetLabel },
   { header: "Jenis klaim", width: 16, value: (c) => (c.type ? (TYPE_LABEL[c.type] ?? c.type) : null) },
   { header: "Tanggal kejadian", width: 16, value: (c) => c.dateOfOccurrence },
   { header: "Tanggal diterima", width: 16, value: (c) => c.dateOfReceived },
@@ -149,7 +149,7 @@ export function exportFileName(query: ClaimQuery, now: Date): string {
 export function describeFilter(query: ClaimQuery): string {
   const parts = [
     query.q ? `pencarian "${query.q}"` : null,
-    query.status ? `status ${CLAIM_STATUS_META[query.status].label}` : null,
+    query.status ? `status ${CLAIM_STATUS_META[query.status].sheetLabel}` : null,
     query.type ? `jenis ${TYPE_LABEL[query.type] ?? query.type}` : null,
     query.customerId ? "customer tertentu" : null,
     query.from || query.to

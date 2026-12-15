@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseClaimQuery } from "@/lib/claim-filters";
+import { CLAIM_STATUS_META } from "@/config/claim-status";
 import {
   EXPORT_COLUMNS,
   EXPORT_ROW_MAX,
@@ -133,5 +134,36 @@ describe("describeFilter", () => {
 
   it("menyatakan apa adanya ketika tidak ada penyaring", () => {
     expect(describeFilter(parseClaimQuery({}))).toBe("Tanpa penyaring");
+  });
+});
+
+describe("bahasa label status", () => {
+  /**
+   * Layar dan email berbahasa Indonesia; lembar cetak dan berkas ekspor mengikuti form
+   * ISO yang berbahasa Inggris — "PROBLEM DESCRIPTION", "Customer approval". Lembar itu
+   * dikirim ke pelanggan dan dibaca auditor, jadi satu status berbahasa Indonesia di
+   * tengahnya akan menjadi satu-satunya kata yang tidak cocok.
+   *
+   * Tanpa uji ini, merapikan `.sheetLabel` menjadi `.label` tidak menggagalkan apa pun.
+   */
+
+  it("ekspor memakai bahasa form ISO, bukan bahasa layar", () => {
+    const status = CLAIM_STATUS_META.CPAR_UNDER_VERIFICATION;
+
+    expect(status.sheetLabel).toBe("CPAR under verification");
+    expect(status.label).toBe("CPAR menunggu verifikasi");
+
+    const column = EXPORT_COLUMNS.find((entry) => entry.header === "Status");
+    const value = column?.value({ ...claim, status: "CPAR_UNDER_VERIFICATION" });
+
+    expect(value).toBe(status.sheetLabel);
+    expect(value).not.toBe(status.label);
+  });
+
+  it("tiap status punya kedua label, dan tidak ada yang kosong", () => {
+    for (const [code, meta] of Object.entries(CLAIM_STATUS_META)) {
+      expect(meta.label, `label ${code}`).toBeTruthy();
+      expect(meta.sheetLabel, `sheetLabel ${code}`).toBeTruthy();
+    }
   });
 });

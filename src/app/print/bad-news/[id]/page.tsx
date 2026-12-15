@@ -282,7 +282,7 @@ export default async function BadNewsPrintPage({
         >
           <span>FORM 5 (R3) PR-QA-ISO-07</span>
           <span style={{ fontStyle: "italic" }}>
-            Status {statusMeta(claim.status).label} · disiapkan dan disetujui secara elektronik
+            Status {statusMeta(claim.status).sheetLabel} · disiapkan dan disetujui secara elektronik
             melalui NCC Portal
           </span>
         </div>

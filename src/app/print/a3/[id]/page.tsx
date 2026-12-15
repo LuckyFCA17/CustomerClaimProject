@@ -39,7 +39,7 @@ export default async function A3PrintPage({
         formTitle="A3 Improvement Report"
         formCode="FM-QA-05 Rev.00 · A3"
         documentNo={cpar.cparNo}
-        status={`${statusMeta(claim.status).label} · siklus ${cpar.cycle}`}
+        status={`${statusMeta(claim.status).sheetLabel} · siklus ${cpar.cycle}`}
         printedAt={new Date()}
       />
 

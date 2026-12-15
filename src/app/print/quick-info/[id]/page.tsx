@@ -47,7 +47,7 @@ export default async function QuickInfoPrintPage({
         formTitle="Quick Information"
         formCode="FM-QA-02 Rev.00 · Abnormal Part"
         documentNo={claim.claimNo ?? draftLabel(claim.id)}
-        status={statusMeta(claim.status).label}
+        status={statusMeta(claim.status).sheetLabel}
         printedAt={new Date()}
       />
 

@@ -116,7 +116,7 @@ export default async function CparPrintPage({
         formTitle="Corrective & Preventive Action Report"
         formCode="FM-QA-03 Rev.00 · CPAR"
         documentNo={cpar.cparNo}
-        status={`${statusMeta(claim.status).label} · siklus ${cpar.cycle}`}
+        status={`${statusMeta(claim.status).sheetLabel} · siklus ${cpar.cycle}`}
         printedAt={new Date()}
       />
 
