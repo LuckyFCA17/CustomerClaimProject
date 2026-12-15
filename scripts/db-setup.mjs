@@ -163,12 +163,26 @@ async function main() {
     return;
   }
 
+  /*
+   * Basis data uji E2E ikut disiapkan, bukan dibiarkan dibuat harness-nya sendiri.
+   *
+   * Di Postgres dulu harness itu membuatnya sendiri karena perannya memegang CREATEDB.
+   * MySQL memberi hak per basis data, sehingga akun portal tidak akan pernah boleh
+   * membuat basis data baru — dan gejalanya muncul jauh dari sebabnya, sebagai E2E yang
+   * gagal di global setup dengan "Access denied to database ncc_portal_e2e".
+   *
+   * Namanya diturunkan dengan aturan yang sama seperti `tests/e2e/database.ts`.
+   */
+  const databases = [database, `${database}_e2e`];
+
   try {
-    await admin.query(
-      `CREATE DATABASE IF NOT EXISTS \`${database.replaceAll("`", "``")}\`` +
-        " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
-    );
-    ok(`basis data \`${database}\` ada`);
+    for (const name of databases) {
+      await admin.query(
+        `CREATE DATABASE IF NOT EXISTS \`${name.replaceAll("`", "``")}\`` +
+          " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      );
+      ok(`basis data \`${name}\` ada`);
+    }
 
     /*
      * Akunnya dibuat untuk 'localhost' **dan** '%'.
@@ -179,11 +193,15 @@ async function main() {
      */
     for (const host of ["localhost", "%"]) {
       await admin.query(`CREATE USER IF NOT EXISTS ?@? IDENTIFIED BY ?`, [portalUser, host, portalPassword]);
-      await admin.query(
-        `GRANT ALL PRIVILEGES ON \`${database.replaceAll("`", "``")}\`.* TO ?@?`,
-        [portalUser, host],
-      );
-      ok(`akun '${portalUser}'@'${host}' ada dan berhak atas \`${database}\``);
+
+      for (const name of databases) {
+        await admin.query(
+          `GRANT ALL PRIVILEGES ON \`${name.replaceAll("`", "``")}\`.* TO ?@?`,
+          [portalUser, host],
+        );
+      }
+
+      ok(`akun '${portalUser}'@'${host}' berhak atas ${databases.map((n) => `\`${n}\``).join(" dan ")}`);
     }
 
     await admin.query("FLUSH PRIVILEGES");

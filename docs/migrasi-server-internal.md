@@ -464,6 +464,22 @@ pnpm mail:test --dry                      # render saja, tidak mengirim
 `pnpm pdf:check` adalah pembuktian tercepat bahwa Chromium dan `APP_URL` sudah benar —
 bila yang ini lulus, uji nomor 5 dan 6 hampir pasti ikut lulus.
 
+Versi yang tidak menuntut id klaim dan tidak menuntut portal dinyalakan sendiri:
+
+```bash
+pnpm db:setup                             # sekali saja; menyiapkan basis data uji juga
+pnpm exec playwright test tests/e2e/pdf.spec.ts
+```
+
+Ia menyalakan server mode produksi pada port 3100 dengan basis data uji sendiri, mencari
+klaim yang sudah punya CPAR, mencetak tiga lembar, lalu memeriksa ukuran kertas dan jumlah
+halamannya. Dilewati dengan alasan tertulis bila Chromium tidak ada, sehingga aman
+dijalankan di mesin mana pun.
+
+Lembar pemantauan dan A3 tidak termasuk di situ karena menuntut CPAR yang sudah sampai
+tahap pemantauan; keduanya dilalui `pnpm test:e2e` yang menjalankan seluruh alur, dan oleh
+`pnpm pdf:check` di atas.
+
 ---
 
 ## 9. Cadangan
