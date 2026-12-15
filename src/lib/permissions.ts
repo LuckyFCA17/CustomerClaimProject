@@ -133,6 +133,7 @@ export const ACTIONS = [
   "cpar.submitFinal",
   "cpar.verify",
   "cpar.print",
+  "cpar.cancel",
   "monitoring.start",
   "monitoring.evidence.upload",
   "monitoring.setEffectiveness",
@@ -154,6 +155,20 @@ interface ActionRule {
    * `"ANY"` = status apa pun. `null` = aksi tidak terikat klaim (mis. master data).
    */
   readonly statuses: readonly ClaimStatus[] | "ANY" | null;
+  /**
+   * Penyempitan status per role, untuk aksi yang wewenangnya mengerut seiring tahap.
+   *
+   * Ada satu pemakainya: `cpar.cancel`. Membatalkan CPAR yang belum disentuh adalah
+   * koreksi administratif, dan QA staff yang menerbitkannya adalah orang yang paling
+   * cepat menyadari kekeliruannya. Begitu departemen mulai mengisi, pembatalan membuang
+   * pekerjaan orang lain, dan keputusan itu bukan milik orang yang membuat kekeliruannya.
+   *
+   * Tanpa bidang ini aturan tersebut akan pecah dua: satu bagian di matriks, satu lagi
+   * sebagai `if` di dalam server action — dan matriks berhenti jadi sumber kebenaran.
+   *
+   * Role yang tidak terdaftar di sini memakai `statuses` apa adanya.
+   */
+  readonly roleStatuses?: Partial<Record<RoleCode, readonly ClaimStatus[]>>;
 }
 
 const CPAR_PHASE_STATUSES = [
@@ -391,6 +406,26 @@ export const PERMISSION_MATRIX: Record<Action, ActionRule> = {
     statuses: ["CPAR_UNDER_VERIFICATION"],
   },
   "cpar.print": { roles: READ_ONLY_FOR_EVERYONE, statuses: CPAR_PRINTABLE_STATUSES },
+  /**
+   * Pembatalan CPAR (Q8). Bertingkat, dan garisnya di `UNDER_VERIFICATION`.
+   *
+   * Mulai tahap itu isi CPAR bukan lagi pekerjaan yang sedang berjalan melainkan
+   * pernyataan yang sudah ditandatangani: satu atau lebih dari empat kapasitas sudah
+   * memutuskan atasnya. Menghapusnya menghapus catatan bahwa keputusan itu pernah
+   * diambil, dan auditor yang bertanya "siapa menyetujui apa, kapan" tidak akan
+   * menemukan jejaknya.
+   *
+   * Jalurnya sudah ada untuk keadaan itu: REVISE. Siklus naik, section terbuka kembali,
+   * keputusan lama tersimpan sebagai riwayat.
+   *
+   * ADMIN tidak termasuk, sejalan dengan asumsi A-06: admin mengurus sistem, bukan
+   * memutuskan apakah pekerjaan satu departemen layak dibuang.
+   */
+  "cpar.cancel": {
+    roles: { QA: "ALL", QA_HEAD: "ALL" },
+    statuses: ["CPAR_ISSUED", "CPAR_IN_PROGRESS", "CPAR_REVISION"],
+    roleStatuses: { QA: ["CPAR_ISSUED"] },
+  },
 
   "monitoring.start": {
     roles: { QA: "ALL", QA_HEAD: "ALL", ADMIN: "ALL" },
@@ -554,7 +589,14 @@ export function can(actor: Actor, action: Action, claim: ClaimContext | null = n
 
   return actor.roles.some((role) => {
     const scope = rule.roles[role];
-    return scope !== undefined && satisfiesScope(scope, actor, claim);
+    if (scope === undefined) return false;
+
+    // Penyempitan per role dievaluasi atas gerbang yang sama dengan `statuses`, bukan
+    // atas status klaim: untuk aksi `cpar.*` gerbangnya tahap CPAR itu sendiri.
+    const narrowed = rule.roleStatuses?.[role];
+    if (narrowed !== undefined && (!claim || !narrowed.includes(claim.gateStatus))) return false;
+
+    return satisfiesScope(scope, actor, claim);
   });
 }
 

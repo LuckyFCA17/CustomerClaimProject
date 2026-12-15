@@ -86,6 +86,31 @@ export const ignoreSchema = z.object({
 
 export type IgnoreInput = z.infer<typeof ignoreSchema>;
 
+/**
+ * Pembatalan CPAR (Q6, Q8).
+ *
+ * Alasan wajib dengan batas yang sama seperti Ignore, dan karena sebab yang sama: nomor
+ * CPAR tidak pernah dipakai ulang, jadi pembatalan meninggalkan lubang permanen pada
+ * urutan nomor. Orang yang menemukan lubang itu setahun kemudian hanya punya kalimat ini
+ * untuk tahu apa yang terjadi — "salah" tidak cukup.
+ *
+ * Konfirmasi terpisah tidak diminta: tahap yang membolehkan pembatalan sudah dibatasi
+ * sampai sebelum ada satu pun keputusan verifikasi, dan yang hilang paling jauh adalah
+ * isian yang belum dikirim. Yang menahan kekeliruan di sini adalah wewenang bertingkat,
+ * bukan satu kotak centang tambahan.
+ */
+export const CANCEL_REASON_MIN = 30;
+
+export const cancelCparSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(CANCEL_REASON_MIN, `Jelaskan alasannya, minimal ${CANCEL_REASON_MIN} karakter.`)
+    .max(4000, "Maksimal 4000 karakter."),
+});
+
+export type CancelCparInput = z.infer<typeof cancelCparSchema>;
+
 // ─────────────────────── Modul 3: pengisian & verifikasi ───────────────────────
 
 /**

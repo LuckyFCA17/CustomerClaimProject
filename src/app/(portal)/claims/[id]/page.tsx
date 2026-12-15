@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+
+import type { CparStatus } from "@/generated/prisma/enums";
 import Image from "next/image";
 import Link from "next/link";
 import { forbidden, notFound } from "next/navigation";
@@ -15,12 +17,13 @@ import { closureTiming } from "@/config/claim-status";
 import { StatusRail } from "@/components/shared/status-rail";
 import { ClaimTimeline, type TimelineEntry } from "@/components/claim/claim-timeline";
 import { ClaimDocuments } from "@/components/claim/claim-documents";
+import { CancelCpar } from "@/components/claim/cancel-cpar";
 import { pdfAvailability } from "@/lib/pdf";
 import { db } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { draftLabel } from "@/lib/numbering";
 import { isDerivedSection, isRetiredSection, missingRequiredSections } from "@/lib/cpar";
-import { leadCpar } from "@/lib/cpar-stage";
+import { claimStatusFor, leadCpar } from "@/lib/cpar-stage";
 import { can, canViewClaim, toClaimContext } from "@/lib/permissions";
 import { getPortalUser } from "@/lib/session";
 import { loadPackageContents } from "@/server/claim-package";
@@ -71,10 +74,24 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
       reviewedBy: { select: { name: true, jobTitle: true } },
       ignoredBy: { select: { name: true, jobTitle: true } },
       cpars: {
+        /*
+         * Satu-satunya include `cpars` yang sengaja **tidak** menyaring yang dibatalkan.
+         *
+         * Nomor CPAR tidak pernah dipakai ulang, jadi pembatalan meninggalkan lubang
+         * permanen pada urutan nomor; kartu ini tempat lubang itu dijelaskan. Setelah
+         * ADR 0002 penyaringan berjalan sendiri pada tiap relasi, jadi pengecualiannya
+         * harus ditulis — `deletedAt: undefined` bertipe sah dan terbaca sebagai
+         * pernyataan, bukan kelalaian yang kebetulan bekerja.
+         * Lihat docs/adr/0003-cpar-dibatalkan-tetap-terlihat.md.
+         */
+        where: { deletedAt: undefined },
         orderBy: { issuedAt: "asc" },
         select: {
           id: true,
           cparNo: true,
+          cancelledAt: true,
+          cancelReason: true,
+          cancelledBy: { select: { name: true, jobTitle: true } },
           cycle: true,
           status: true,
           responsibilityType: true,
@@ -101,7 +118,16 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
 
   if (!claim) notFound();
 
-  const context = toClaimContext(claim);
+  /*
+   * CPAR yang dibatalkan hanya hidup di kartunya.
+   *
+   * Konteks izin, lead CPAR, dan label tombol semuanya memakai daftar ini. Memberi mereka
+   * daftar lengkapnya akan membuat departemen yang CPAR-nya sudah dibatalkan tetap lolos
+   * `canViewClaim` — kebocoran izin yang sama dengan yang ditutup pada `visibleClaimsWhere`.
+   */
+  const liveCpars = claim.cpars.filter((entry) => entry.cancelledAt === null);
+
+  const context = toClaimContext({ ...claim, cpars: liveCpars });
 
   /*
    * CPAR yang paling perlu diperhatikan: yang paling tertinggal.
@@ -112,7 +138,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
    * tertinggal itu pula yang menentukan status klaimnya (lihat `server/claim-status.ts`),
    * jadi kepala halaman dan badge statusnya bercerita tentang CPAR yang sama.
    */
-  const lead = leadCpar(claim.cpars);
+  const lead = leadCpar(liveCpars);
 
   if (!canViewClaim(user, context)) forbidden();
 
@@ -276,12 +302,12 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
             ) : null}
 
             {canFollowUp ? (
-              <Button asChild variant={claim.cpars.length > 0 ? "outline" : "default"}>
+              <Button asChild variant={liveCpars.length > 0 ? "outline" : "default"}>
                 <Link href={`/claims/${claim.id}/follow-up`}>
                   <SquareArrowOutUpRight aria-hidden />
                   {/* Label berubah begitu CPAR pertama ada: "Claim follow up" pada klaim
                       yang sudah punya CPAR terbaca seperti tombol yang salah tekan. */}
-                  {claim.cpars.length > 0 ? "Terbitkan CPAR lagi" : "Claim follow up"}
+                  {liveCpars.length > 0 ? "Terbitkan CPAR lagi" : "Claim follow up"}
                 </Link>
               </Button>
             ) : null}
@@ -422,10 +448,67 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
                 ? "Penetapan penanggung jawab penanganan klaim ini."
                 : `${claim.cpars.length} CPAR diterbitkan untuk klaim ini, masing-masing ` +
                   "berjalan sendiri: nomor, pengisian, verifikasi, dan pemantauannya terpisah."}
+              {claim.cpars.length !== liveCpars.length
+                ? " Yang dibatalkan tetap ditampilkan beserta alasannya; nomornya tidak dipakai ulang."
+                : null}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             {claim.cpars.map((entry) => {
+              /*
+               * CPAR yang dibatalkan punya bentuknya sendiri, dan berhenti di sini.
+               *
+               * Bukan sekadar badge yang berbeda: kemajuan pengisian, tenggat, dan tombol
+               * di bawah semuanya bercerita tentang pekerjaan yang sedang berjalan.
+               * Menampilkannya pada lembar yang sudah dibatalkan berarti mengundang orang
+               * mengerjakan sesuatu yang sudah tidak ada.
+               */
+              if (entry.cancelledAt !== null) {
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-md border border-dashed bg-muted/40 p-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <span className="font-medium tabular text-muted-foreground line-through">
+                        {entry.cparNo}
+                      </span>
+                      <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                        Dibatalkan
+                      </span>
+                      <span className="text-xs text-muted-foreground">Siklus {entry.cycle}</span>
+                    </div>
+
+                    <dl className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                      <Row
+                        label={
+                          entry.responsibilityType === "CFT"
+                            ? "Main responsible department"
+                            : "Departemen penanggung jawab"
+                        }
+                        value={`${entry.responsibleDept.code} — ${entry.responsibleDept.name}`}
+                      />
+                      <Row label="Diterbitkan" value={formatDate(entry.issuedAt)} />
+                      <Row label="Dibatalkan" value={formatDateTime(entry.cancelledAt)} />
+                      <Row
+                        label="Dibatalkan oleh"
+                        value={
+                          entry.cancelledBy
+                            ? `${entry.cancelledBy.name}${entry.cancelledBy.jobTitle ? ` — ${entry.cancelledBy.jobTitle}` : ""}`
+                            : "—"
+                        }
+                      />
+                    </dl>
+
+                    {entry.cancelReason ? (
+                      <p className="mt-3 whitespace-pre-line border-l-2 pl-3 text-sm text-muted-foreground">
+                        {entry.cancelReason}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              }
+
               /*
                * Kemajuan dihitung dengan helper yang dipakai gerbang submit final,
                * bukan dengan penyaring sendiri.
@@ -545,6 +628,20 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
                           </Link>
                         </Button>
                       ) : null}
+
+                      {/*
+                        Izinnya dinilai per CPAR, bukan sekali untuk seluruh klaim: wewenang
+                        pembatalan menyempit seiring tahap, dan dua CPAR pada klaim yang sama
+                        dapat berada di tahap berbeda. Satu panggilan `can` di luar perulangan
+                        akan memakai tahap CPAR yang salah untuk CPAR yang lain.
+                      */}
+                      {can(user, "cpar.cancel", { ...context, gateStatus: claimStatusFor([entry.status]) ?? context.status }) ? (
+                        <CancelCpar
+                          cparId={entry.id}
+                          cparNo={entry.cparNo}
+                          consequence={cancelConsequence(entry.status)}
+                        />
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -613,6 +710,31 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         Tab CPAR dan Monitoring menyusul pada Fase 4 sampai 6.
       </p>
     </div>
+  );
+}
+
+/**
+ * Kalimat yang muncul di dialog pembatalan, per tahap CPAR.
+ *
+ * Dialognya menyebut apa yang ikut hilang, bukan bertanya "yakin?". Yang hilang memang
+ * berbeda jenis, bukan berbeda derajat: CPAR yang belum disentuh hanya kehilangan
+ * penetapannya, sedangkan yang sedang diisi membawa isian dan evidence orang lain.
+ *
+ * Tahap sejak `UNDER_VERIFICATION` tidak punya kalimat di sini karena matriks izin tidak
+ * mengizinkan pembatalannya sama sekali — tombolnya tidak pernah dirender.
+ */
+function cancelConsequence(status: CparStatus): string {
+  if (status === "ISSUED") {
+    return (
+      "Belum ada yang mengisi CPAR ini. Yang hilang hanya penetapan penanggung jawab dan " +
+      "daftar dokumen yang diminta."
+    );
+  }
+
+  return (
+    "Isian section yang sudah masuk beserta evidence-nya ikut dibatalkan, termasuk lembar " +
+    "CPAR berwatermark DRAFT yang sudah tercetak. Pekerjaan departemen penanggung jawab " +
+    "tidak dapat dikembalikan dari layar ini."
   );
 }
 

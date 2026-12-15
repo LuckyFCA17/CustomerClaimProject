@@ -96,6 +96,16 @@ export const SAMPLES: Record<NotificationType, ClaimEmailPayload> = {
     comment: "Mohon libatkan Maintenance bila akar masalahnya menyangkut kondisi mesin.",
   },
 
+  CPAR_CANCELLED: {
+    ...cpar,
+    cycle: null,
+    statusLabel: "Published",
+    actorName: "Rina Kusuma",
+    actorJobTitle: "QA Dept. Head",
+    comment:
+      "CPAR ini salah alamat: akar masalahnya ada pada proses di Warehouse, bukan Production. CPAR pengganti akan diterbitkan ke departemen yang tepat hari ini juga.",
+  },
+
   CLAIM_IGNORATION: {
     ...base,
     statusLabel: "Ignored",

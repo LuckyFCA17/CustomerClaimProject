@@ -289,6 +289,75 @@ export async function notifyCparIssued(
   });
 }
 
+/**
+ * §8 — CPAR dibatalkan; penerima yang sama dengan CPAR_REQUEST diberi tahu (Q12).
+ *
+ * Penerimanya sengaja persis sama: orang yang diminta mengerjakan sesuatu adalah orang
+ * yang harus tahu bahwa permintaan itu dicabut. Mengabarkan ke daftar yang lebih sempit
+ * berarti ada departemen CFT yang tetap mengisi CPAR yang sudah tidak ada.
+ *
+ * `claimId` diminta sebagai argumen, bukan dibaca dari CPAR-nya, karena pada titik ini
+ * CPAR-nya sudah ber-`deletedAt`: `db.cpar.findUnique` tidak akan menemukannya. Penyaring
+ * tingkat atas memang dipaksakan tanpa jalan keluar, dan satu-satunya jalur membaca baris
+ * yang dibatalkan adalah lewat relasi — di situ `deletedAt: undefined` dihormati.
+ * Lihat docs/adr/0002-penyaringan-include-bertingkat.md.
+ */
+export async function notifyCparCancelled(
+  claimId: string,
+  cparId: string,
+  actor: { id: string; name: string; jobTitle: string },
+  reason: string,
+): Promise<void> {
+  const claim = await db.claim.findUniqueOrThrow({
+    where: { id: claimId },
+    select: {
+      cpars: {
+        // Jalan keluar bertipe, bukan kelalaian: CPAR yang dicari memang yang dibatalkan.
+        where: { id: cparId, deletedAt: undefined },
+        select: {
+          cparNo: true,
+          responsibleDeptId: true,
+          responsibleDept: { select: { name: true, email: true } },
+          cftMembers: {
+            select: { departmentId: true, department: { select: { email: true } } },
+          },
+        },
+      },
+    },
+  });
+
+  const cpar = claim.cpars[0];
+
+  // Tidak dilempar: notifikasi berjalan di `after()`, setelah respons terkirim, jadi
+  // lemparan di sini hanya menjadi galat yang tidak dilihat siapa pun. Pembatalannya
+  // sendiri sudah tersimpan dan tercatat di audit log.
+  if (!cpar) return;
+
+  const departmentIds = [cpar.responsibleDeptId, ...cpar.cftMembers.map((m) => m.departmentId)];
+
+  const people = (await Promise.all(departmentIds.map((id) => emailsForDepartment(id)))).flat();
+
+  const mailboxes = [cpar.responsibleDept.email, ...cpar.cftMembers.map((m) => m.department.email)]
+    .filter((email): email is string => Boolean(email));
+
+  const payload = await buildPayload(claimId, actor, {
+    cparNo: cpar.cparNo,
+    responsibleDept: cpar.responsibleDept.name,
+    comment: reason,
+  });
+
+  await queueAndSend({
+    type: "CPAR_CANCELLED",
+    claimId,
+    // Nomor CPAR tidak pernah dipakai ulang dan pembatalan hanya terjadi sekali, jadi
+    // siklus tidak ikut ke dalam kunci — tidak seperti CPAR_REQUEST yang terbit ulang.
+    dedupeKey: `CPAR_CANCELLED:${cparId}`,
+    to: unique([...people, ...mailboxes]),
+    cc: await emailsForRoles(["QA_HEAD"]),
+    payload,
+  });
+}
+
 // ─────────────────────── Modul 3: rantai verifikasi ───────────────────────
 
 async function loadCparContext(cparId: string) {
