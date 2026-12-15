@@ -85,6 +85,32 @@ function adminCandidates(portalPassword) {
   });
 }
 
+/**
+ * Saran untuk kegagalan penyiapan yang punya sebab khas.
+ *
+ * 1006 dengan errno 2 yang paling menyesatkan: servernya jelas menyala dan jelas menerima
+ * koneksi, tetapi tidak bisa membuat folder basis data. Lazimnya server itu masih berjalan
+ * di atas datadir yang sudah tidak ada lagi — proses lama memegang pegangan ke direktori
+ * yang terlanjur dihapus atau dibuat ulang `mysql_install_db`. Ia tetap melayani dari
+ * tabel hak yang sudah termuat di memori, sehingga segalanya tampak sehat sampai ada yang
+ * hendak menulis direktori baru.
+ */
+function setupRemedy(error) {
+  if (error?.errno === 1006 && /errno: 2\b/.test(String(error.message))) {
+    return (
+      "Server berjalan di atas datadir yang tidak dapat ditulisi — lazimnya proses lama\n" +
+      "      yang datadir-nya sudah dihapus atau dibuat ulang. Nyalakan ulang servernya:\n" +
+      "        pkill -f mariadbd && sleep 3\n" +
+      "        ls -ld $PREFIX/var/lib/mysql      # harus ada\n" +
+      "        mysql_install_db                  # aman: menolak bila sudah terinisialisasi\n" +
+      "        mariadbd-safe -u $(whoami) > /dev/null 2>&1 &\n" +
+      "      Lalu ulangi: pnpm db:setup"
+    );
+  }
+
+  return "jalankan ulang setelah memperbaikinya; skrip ini aman diulang";
+}
+
 async function connectAs(base, user, password, database) {
   return mariadb.createConnection({ ...base, user, password, database, connectTimeout: 5000 });
 }
@@ -162,7 +188,7 @@ async function main() {
 
     await admin.query("FLUSH PRIVILEGES");
   } catch (error) {
-    fail(`penyiapan gagal: ${error.message}`, "jalankan ulang setelah memperbaikinya; skrip ini aman diulang");
+    fail(`penyiapan gagal: ${error.message}`, setupRemedy(error));
     return;
   } finally {
     await admin.end().catch(() => undefined);
