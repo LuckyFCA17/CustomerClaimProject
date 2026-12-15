@@ -146,7 +146,13 @@ mysql_install_db
 mariadbd-safe -u $(whoami) &
 sleep 5
 mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+# Dua akun, dan yang kedua bukan kelebihan: `mariadb-install-db` membuat akun anonim
+# ''@'localhost', dan dalam pencocokan akun MySQL host yang lebih spesifik menang. Akun
+# anonim itu membajak 'ncc'@'%' pada koneksi dari localhost, sehingga portal ditolak
+# dengan "Access denied for user 'ncc'@'localhost'" meski servernya menerima koneksi.
 mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
+mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost';"
+mysql -u $(whoami) -e "FLUSH PRIVILEGES;"
 
 # 3. Ambil kode ke folder bernama ncc-portal — bukan CustomerClaimProject.
 #    Namanya sengaja dibedakan: `git clone` yang tidak sengaja dijalankan dari dalam
@@ -198,7 +204,13 @@ mysql_install_db
 mariadbd-safe -u $(whoami) &
 sleep 5
 mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+# Dua akun, dan yang kedua bukan kelebihan: `mariadb-install-db` membuat akun anonim
+# ''@'localhost', dan dalam pencocokan akun MySQL host yang lebih spesifik menang. Akun
+# anonim itu membajak 'ncc'@'%' pada koneksi dari localhost, sehingga portal ditolak
+# dengan "Access denied for user 'ncc'@'localhost'" meski servernya menerima koneksi.
 mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
+mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost';"
+mysql -u $(whoami) -e "FLUSH PRIVILEGES;"
 
 # 2. Dependensi berubah: @prisma/adapter-mariadb + mariadb masuk, pg keluar
 pnpm install --ignore-scripts

@@ -30,10 +30,50 @@ export async function connectDb(connectionString, { multipleStatements = false }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
 
-    throw new Error(
-      `Tidak dapat terhubung ke basis data: ${reason}\n${startupHint()}`,
+    throw new Error(`Tidak dapat terhubung ke basis data: ${reason}\n${remedy(error)}`);
+  }
+}
+
+/**
+ * Saran yang cocok dengan kegagalannya, bukan satu saran untuk semua.
+ *
+ * Dulu setiap kegagalan koneksi dijawab "nyalakan MySQL lebih dulu". Pada kegagalan
+ * autentikasi saran itu bukan sekadar tidak berguna melainkan menyesatkan: layarnya
+ * menulis "✓ MySQL menerima koneksi" satu baris di atasnya, dan pembacanya diarahkan
+ * menyalakan sesuatu yang sudah menyala.
+ */
+function remedy(error) {
+  const code = error && typeof error === "object" ? error.errno : undefined;
+
+  // 1045 ER_ACCESS_DENIED_ERROR
+  if (code === 1045) {
+    return (
+      "  Server berjalan, tetapi akunnya ditolak. Penyebab tersering di Termux: akun\n" +
+      "  anonim ''@'localhost' yang dibuat mariadb-install-db membajak 'ncc'@'%',\n" +
+      "  karena host yang lebih spesifik menang dalam pencocokan akun MySQL.\n" +
+      "  Obatnya membuat akunnya secara eksplisit untuk localhost:\n" +
+      "    mysql -u $(whoami) -e \"CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc';\"\n" +
+      "    mysql -u $(whoami) -e \"GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;\""
     );
   }
+
+  // 1049 ER_BAD_DB_ERROR
+  if (code === 1049) {
+    return (
+      "  Server berjalan dan akunnya diterima, tetapi basis datanya belum ada:\n" +
+      "    mysql -u $(whoami) -e \"CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\""
+    );
+  }
+
+  if (String(error && error.message).includes("RSA")) {
+    return (
+      "  MySQL 8 memakai caching_sha2_password dan butuh TLS lewat koneksi biasa.\n" +
+      "  Tambahkan ?ssl=true pada DATABASE_URL, atau ?allowPublicKeyRetrieval=true\n" +
+      "  di jaringan tepercaya seperti localhost."
+    );
+  }
+
+  return startupHint();
 }
 
 /**

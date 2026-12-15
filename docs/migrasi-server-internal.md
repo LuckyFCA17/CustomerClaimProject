@@ -191,6 +191,10 @@ sudo mysql <<'SQL'
 CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'ncc'@'localhost' IDENTIFIED BY 'ganti-dengan-kata-sandi-kuat';
 GRANT ALL PRIVILEGES ON ncc_portal.* TO 'ncc'@'localhost';
+-- Akun anonim, bila ada, membajak akun bernama pada koneksi dari localhost: dalam
+-- pencocokan akun MySQL host yang lebih spesifik menang. Gejalanya "Access denied for
+-- user 'ncc'@'localhost'" meski servernya jelas menerima koneksi.
+DELETE FROM mysql.user WHERE User = '';
 FLUSH PRIVILEGES;
 SQL
 ```

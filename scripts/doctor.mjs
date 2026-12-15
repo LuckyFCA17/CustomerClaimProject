@@ -384,15 +384,15 @@ async function checkDatabase() {
   try {
     client = await connectDb(process.env.DATABASE_URL);
   } catch (error) {
+    /*
+     * `connectDb` sudah menyusun saran yang cocok dengan jenis kegagalannya — akun
+     * ditolak, basis data belum ada, kunci RSA, atau server mati. Pesannya diteruskan
+     * apa adanya supaya tidak ada dua sumber kebenaran yang lambat laun berbeda.
+     */
     const message = error instanceof Error ? error.message : String(error);
-    fail(
-      `koneksi ditolak: ${message}`,
-      // ER_CANNOT_RETRIEVE_RSA_KEY disebut terpisah: pesannya tidak menyinggung TLS sama
-      // sekali, padahal itulah sebabnya — MySQL 8 memakai caching_sha2_password.
-      message.includes("RSA")
-        ? "MySQL 8 butuh TLS untuk caching_sha2_password; tambahkan ?ssl=true pada DATABASE_URL, atau ?allowPublicKeyRetrieval=true di jaringan tepercaya"
-        : "periksa pengguna, kata sandi, dan nama basis data pada DATABASE_URL",
-    );
+    const [ringkas, ...saran] = message.split("\n");
+
+    fail(ringkas, saran.join(" ").replace(/\s+/g, " ").trim() || "periksa DATABASE_URL");
     return;
   }
 
