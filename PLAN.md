@@ -1,7 +1,36 @@
 # PLAN.md — NCC Portal (NIFCO Customer Claim)
 
+> ## ⚠️ ARSIP — jangan dipakai sebagai acuan keadaan sekarang
+>
+> Dokumen ini adalah **rencana awal sebelum implementasi**, dipertahankan sebagai catatan
+> sejarah. Isinya **sudah tidak cocok dengan kode** dan tidak akan diperbarui lagi.
+>
+> Yang sudah menyimpang, sekadar contoh — bukan daftar lengkap:
+>
+> | Bagian | Di sini | Kenyataannya |
+> |---|---|---|
+> | §1 skema | `cpar Cpar?` — satu CPAR per klaim | `cpars Cpar[]` — satu klaim bisa punya beberapa CPAR |
+> | §1 skema | tidak ada `enum CparStatus` | ada, dan status klaim diturunkan darinya |
+> | §2 matriks izin | 23 aksi | 28 aksi |
+> | §1 datasource | PostgreSQL | MySQL 8.4 |
+>
+> **Yang berlaku sekarang:**
+>
+> | Pertanyaan | Jawabannya di |
+> |---|---|
+> | Skema basis data | `prisma/schema.prisma` — satu-satunya sumber kebenaran |
+> | Matriks izin | `src/lib/permissions.ts` |
+> | Arti istilah domain | [`GLOSSARY.md`](./GLOSSARY.md) |
+> | Kenapa sebuah keputusan diambil | [`docs/adr/`](./docs/adr/) |
+> | Cara memasang dan menjalankan | [`README.md`](./README.md) |
+>
+> Dokumen ini dipensiunkan, bukan dihapus: rujukan `PLAN §x` di komentar kode menunjuk ke
+> sini, dan membuangnya akan memutus jejak alasan rancangan awal. Yang berubah hanya
+> kedudukannya — dari spesifikasi menjadi arsip.
+
 **PT Nifco Indonesia — Customer Complaint Handling Portal**
-Status dokumen: **menunggu persetujuan** (§14.1). Belum ada kode yang ditulis.
+Status dokumen: **arsip historis**. Ditulis sebelum implementasi dimulai; portalnya kini
+sudah berjalan dan isinya tidak lagi mencerminkan kode.
 
 Dokumen ini berisi tiga hal yang diminta sebelum implementasi:
 

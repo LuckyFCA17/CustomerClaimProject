@@ -87,7 +87,7 @@ export const ignoreSchema = z.object({
 export type IgnoreInput = z.infer<typeof ignoreSchema>;
 
 /**
- * Pembatalan CPAR (Q6, Q8).
+ * Pembatalan CPAR. Wewenang dan akibatnya: docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md.
  *
  * Alasan wajib dengan batas yang sama seperti Ignore, dan karena sebab yang sama: nomor
  * CPAR tidak pernah dipakai ulang, jadi pembatalan meninggalkan lubang permanen pada

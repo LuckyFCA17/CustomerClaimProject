@@ -57,9 +57,20 @@ _Avoid_: Reject, tolak
 
 **Pembatalan CPAR**:
 Penarikan **CPAR** yang tidak seharusnya terbit — salah **Departemen Penanggung Jawab**,
-atau klaimnya ternyata bukan tanggungan NID. Menyimpan alasan dan pelakunya, dan tidak
-mungkin lagi setelah satu **Kapasitas** memberi keputusan.
+atau klaimnya ternyata bukan tanggungan NID. Menyimpan alasan dan pelakunya. Wewenangnya
+menyempit seiring **Kemajuan CPAR**: selama belum ada yang mengisi, QA sendiri boleh
+membatalkan; begitu pengisian berjalan, hanya QA Dept. Head; dan setelah satu **Kapasitas**
+memberi keputusan, tidak seorang pun — yang dipakai sejak titik itu adalah **Revisi**.
+Nomor CPAR yang dibatalkan tidak pernah dipakai ulang, dan lembarnya tetap tampil di
+halaman klaim supaya lubang pada urutan nomor punya penjelasan.
 _Avoid_: Hapus CPAR
+
+**Pengembalian ke Terbit**:
+Keadaan **Klaim** yang seluruh **CPAR**-nya dibatalkan: klaim kembali ke **Fase Klaim**
+"Terbit", yaitu keadaan sebelum ada CPAR sama sekali, dan pertanyaan siapa yang menangani
+terbuka lagi — termasuk kemungkinan menutupnya tanpa CPAR. Satu-satunya keadaan di portal
+ini yang membuat fase klaim mundur.
+_Avoid_: Reset klaim, rollback
 
 **Departemen Penanggung Jawab**:
 Departemen yang diminta menjawab satu **CPAR** dan berhak mengisi section miliknya.

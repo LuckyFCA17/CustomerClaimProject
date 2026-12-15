@@ -51,6 +51,8 @@ export interface ClaimStatusMeta {
    * pelanggan serta dibaca auditor. Satu status berbahasa Indonesia di tengahnya akan
    * menjadi satu-satunya kata yang tidak cocok. Export Excel menggantikan Log Book yang
    * juga berkepala Inggris, jadi ia mengikuti lembar, bukan layar.
+   *
+   * Lihat docs/adr/0006-label-status-indonesia-di-layar-inggris-di-lembar.md.
    */
   readonly sheetLabel: string;
   readonly tone: StatusTone;

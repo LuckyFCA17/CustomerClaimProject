@@ -1,5 +1,14 @@
 // NCC Portal — NIFCO Customer Claim
-// Skema ini mengikuti PLAN.md §1. Perubahan skema harus dibarengi pembaruan PLAN.md.
+// Skema ini sumber kebenaran tunggal bentuk data portal.
+//
+// Dulu baris ini berbunyi "mengikuti PLAN.md §1; perubahan skema harus dibarengi pembaruan
+// PLAN.md". Aturan itu dicabut karena tidak pernah dipatuhi dan tidak bisa dipatuhi: satu
+// bentuk data yang ditulis di dua tempat akan menyimpang, dan yang menyimpang ternyata
+// dokumennya. PLAN.md kini arsip.
+//
+// Perubahan skema yang membawa keputusan — sesuatu yang sulit dibalik, mengherankan tanpa
+// konteks, atau hasil pertukaran nyata — dicatat sebagai ADR di docs/adr/. Istilah baru
+// yang dipakai orang saat bicara dicatat di GLOSSARY.md.
 
 generator client {
   provider = "prisma-client"

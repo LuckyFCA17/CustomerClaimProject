@@ -407,7 +407,7 @@ export const PERMISSION_MATRIX: Record<Action, ActionRule> = {
   },
   "cpar.print": { roles: READ_ONLY_FOR_EVERYONE, statuses: CPAR_PRINTABLE_STATUSES },
   /**
-   * Pembatalan CPAR (Q8). Bertingkat, dan garisnya di `UNDER_VERIFICATION`.
+   * Pembatalan CPAR. Bertingkat, dan garisnya di `UNDER_VERIFICATION`.
    *
    * Mulai tahap itu isi CPAR bukan lagi pekerjaan yang sedang berjalan melainkan
    * pernyataan yang sudah ditandatangani: satu atau lebih dari empat kapasitas sudah
@@ -420,6 +420,9 @@ export const PERMISSION_MATRIX: Record<Action, ActionRule> = {
    *
    * ADMIN tidak termasuk, sejalan dengan asumsi A-06: admin mengurus sistem, bukan
    * memutuskan apakah pekerjaan satu departemen layak dibuang.
+   *
+   * Tabel wewenang lengkapnya beserta alasannya:
+   * docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md
    */
   "cpar.cancel": {
     roles: { QA: "ALL", QA_HEAD: "ALL" },

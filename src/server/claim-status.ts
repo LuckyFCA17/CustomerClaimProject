@@ -49,9 +49,10 @@ export async function syncClaimStatus(
    * Klaim yang kehilangan seluruh CPAR-nya kembali ke `PUBLISHED`.
    *
    * Ini satu-satunya jalan status klaim bergerak **mundur** keluar dari fase CPAR, dan
-   * ia ada karena pembatalan CPAR (Q6): membatalkan CPAR terakhir mengembalikan klaim ke
+   * ia ada karena pembatalan CPAR: membatalkan CPAR terakhir mengembalikan klaim ke
    * keadaan sebelum ada CPAR sama sekali — terbit, menunggu keputusan, dan `claim.ignore`
-   * terbuka lagi dari sana (Q9), tanpa aturan tambahan.
+   * terbuka lagi dari sana, tanpa aturan tambahan. Lihat
+   * docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md.
    *
    * Syarat statusnya tidak bisa dilewatkan: klaim DRAFT, yang menunggu review, yang
    * diminta revisi, maupun yang sudah IGNORED juga tidak punya CPAR, dan tak satu pun

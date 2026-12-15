@@ -436,7 +436,7 @@ export async function deleteIgnorationEvidence(attachmentId: string): Promise<Ac
 // ─────────────────────── Jalur Pembatalan CPAR ───────────────────────
 
 /**
- * Membatalkan satu CPAR (Q6, Q8, Q11–Q13).
+ * Membatalkan satu CPAR.
  *
  * Bukan penghapusan: `cancelledAt`, `cancelledById`, dan `cancelReason` memberi makna,
  * `deletedAt` menyaring, dan kartu CPAR tetap menampilkannya supaya lubang pada nomor urut
@@ -648,7 +648,7 @@ export async function cancelCpar(cparId: string, input: unknown): Promise<Action
       }
 
       // Status klaim dihitung ulang dari CPAR yang tersisa. Bila ini CPAR terakhir, klaim
-      // kembali ke PUBLISHED dan jalur Ignore terbuka lagi dari sana (Q6, Q9).
+      // kembali ke PUBLISHED dan jalur Ignore terbuka lagi dari sana (docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md).
       const nextStatus = await syncClaimStatus(tx, claimId);
 
       await writeAuditLog(

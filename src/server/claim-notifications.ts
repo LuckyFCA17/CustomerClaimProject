@@ -290,10 +290,11 @@ export async function notifyCparIssued(
 }
 
 /**
- * §8 — CPAR dibatalkan; penerima yang sama dengan CPAR_REQUEST diberi tahu (Q12).
+ * §8 — CPAR dibatalkan; penerima yang sama dengan CPAR_REQUEST diberi tahu.
  *
  * Penerimanya sengaja persis sama: orang yang diminta mengerjakan sesuatu adalah orang
- * yang harus tahu bahwa permintaan itu dicabut. Mengabarkan ke daftar yang lebih sempit
+ * yang harus tahu bahwa permintaan itu dicabut. Lihat
+ * docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md. Mengabarkan ke daftar yang lebih sempit
  * berarti ada departemen CFT yang tetap mengisi CPAR yang sudah tidak ada.
  *
  * `claimId` diminta sebagai argumen, bukan dibaca dari CPAR-nya, karena pada titik ini

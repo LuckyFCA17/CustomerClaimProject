@@ -15,8 +15,10 @@ dari input sampai `Verified Closed`.
 > menjalankan satu klaim melewati seluruh rantai lewat peramban sungguhan, termasuk
 > skenario Not Effective.
 >
-> Rujukan rancangan: [`PLAN.md`](./PLAN.md) (skema Prisma final, matriks permission, diagram state)
-> dan [`ASSUMPTIONS.md`](./ASSUMPTIONS.md) (aturan bisnis yang diasumsikan).
+> Rujukan: [`GLOSSARY.md`](./GLOSSARY.md) (arti istilah domain), [`docs/adr/`](./docs/adr/)
+> (alasan di balik keputusan yang sulit dibalik), dan [`ASSUMPTIONS.md`](./ASSUMPTIONS.md)
+> (aturan bisnis yang diasumsikan). [`PLAN.md`](./PLAN.md) adalah **arsip** rencana awal —
+> isinya sudah tidak cocok dengan kode dan tidak diperbarui lagi.
 
 ## Empat proses inti
 
@@ -926,7 +928,10 @@ RBAC ditegakkan di tiga lapis, dengan `src/lib/permissions.ts` sebagai sumber ke
    perubahan apa pun terjadi. Ini yang benar-benar mengamankan sistem.
 3. **UI** — tombol yang tidak relevan disembunyikan. Ini kenyamanan, bukan pengaman.
 
-Matriks `ACTION × ROLE × STATUS` selengkapnya ada di [`PLAN.md` §2](./PLAN.md#2-matriks-permission-action--role--status).
+Matriks `ACTION × ROLE × STATUS` selengkapnya ada di
+[`src/lib/permissions.ts`](./src/lib/permissions.ts) — kode itu sendiri sumber
+kebenarannya, bukan salinan di dokumen. Salinan yang pernah ada di `PLAN.md` sudah
+menyimpang (23 aksi di sana, 28 di kode), dan itulah sebabnya tidak ada salinan kedua.
 
 ### QA adalah satu regu, bukan sekumpulan pemilik berkas
 
