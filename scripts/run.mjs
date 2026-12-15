@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 
-import pg from "pg";
+import { connectDb } from "./lib/db.mjs";
 import { access } from "node:fs/promises";
 import path from "node:path";
 
@@ -70,11 +70,11 @@ function portOpen(host, port, timeout = 1500) {
 }
 
 /**
- * PostgreSQL diperiksa, bukan dinyalakan.
+ * MySQL diperiksa, bukan dinyalakan.
  *
  * Menyalakannya sendiri berarti menebak di mana datadir-nya berada, dan tebakan yang
- * salah membuat `pg_ctl` membuat cluster kedua yang kosong — basis datanya seolah
- * hilang. Perintah yang tepat dicetak saja; yang menjalankannya tetap manusia.
+ * salah membuat server kedua yang kosong — basis datanya seolah hilang. Perintah yang
+ * tepat dicetak saja; yang menjalankannya tetap manusia.
  */
 async function requireDatabase() {
   const url = process.env.DATABASE_URL;
@@ -86,17 +86,17 @@ async function requireDatabase() {
 
   const parsed = new URL(url);
   const host = parsed.hostname || "localhost";
-  const port = Number(parsed.port || 5432);
+  const port = Number(parsed.port || 3306);
 
   if (await portOpen(host, port)) {
-    console.log(`  ✓ PostgreSQL ${host}:${port} menerima koneksi`);
+    console.log(`  ✓ MySQL ${host}:${port} menerima koneksi`);
     return;
   }
 
   console.error(`\n  ✗ Tidak ada yang mendengarkan di ${host}:${port}.`);
-  console.error("      Termux : pg_ctl -D $PREFIX/var/lib/postgresql start");
+  console.error("      Termux : mariadbd-safe -u $(whoami) &");
   console.error("      Docker : pnpm db:up");
-  console.error("      Linux  : sudo service postgresql start\n");
+  console.error("      Linux  : sudo service mysql start\n");
   process.exit(1);
 }
 
@@ -112,15 +112,15 @@ async function requireDatabase() {
  * mencoba-coba kata sandinya sendiri.
  */
 async function requireAccounts() {
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const client = await connectDb(process.env.DATABASE_URL);
 
   try {
-    await client.connect();
+    const rows = await client.query("SELECT COUNT(*) AS total FROM `User`");
+    // Driver mariadb mengembalikan COUNT sebagai BigInt.
+    const total = Number(rows[0].total);
 
-    const { rows } = await client.query('SELECT count(*)::int AS total FROM "User"');
-
-    if (rows[0].total > 0) {
-      console.log(`  ✓ ${rows[0].total} akun terdaftar`);
+    if (total > 0) {
+      console.log(`  ✓ ${total} akun terdaftar`);
       return;
     }
 
@@ -130,8 +130,9 @@ async function requireAccounts() {
     process.exit(1);
   } catch (error) {
     // Tabelnya belum ada berarti migrasi belum diterapkan; itu urusan langkah berikutnya,
-    // bukan kegagalan di sini.
-    if ((error instanceof Error ? error.message : "").includes('relation "User" does not exist')) {
+    // bukan kegagalan di sini. Dicocokkan lewat kode galat, bukan kalimatnya: pesan MySQL
+    // berbunyi lain dari Postgres dan berubah menurut bahasa server.
+    if (error && typeof error === "object" && error.errno === 1146) {
       console.log("  · tabel User belum ada — migrasi akan diterapkan lebih dulu");
       return;
     }

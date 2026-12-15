@@ -1,4 +1,4 @@
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { RELATION_TARGETS } from "@/generated/soft-delete-relations";
@@ -107,7 +107,13 @@ function createPrismaClient() {
   }
 
   const base = new PrismaClient({
-    adapter: new PrismaPg({ connectionString }),
+    /*
+     * Adapter MariaDB, bukan MySQL: Prisma tidak menerbitkan `@prisma/adapter-mysql`.
+     * Driver `mariadb` berbicara protokol MySQL dan menyertakan
+     * `caching-sha2-password-auth`, sehingga autentikasi bawaan MySQL 8 bekerja tanpa
+     * menurunkan plugin akun ke `mysql_native_password`.
+     */
+    adapter: new PrismaMariaDb(connectionString),
   });
 
   return base.$extends({

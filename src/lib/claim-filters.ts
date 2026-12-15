@@ -151,7 +151,19 @@ export function claimFilterWhere(query: ClaimQuery): Prisma.ClaimWhereInput {
   const and: Prisma.ClaimWhereInput[] = [];
 
   if (query.q) {
-    const contains = { contains: query.q, mode: "insensitive" } as const;
+    /*
+     * Tanpa `mode: "insensitive"`, yang hanya ada pada provider Postgres.
+     *
+     * Perilakunya tidak berubah: collation tabelnya `utf8mb4_unicode_ci` — yang dipakai Prisma
+     * saat membuat tabel MySQL — dan "ci" berarti case-insensitive, sehingga LIKE sudah
+     * mengabaikan besar-kecil huruf. Yang hilang hanya argumen yang tidak dikenal.
+     *
+     * Dulu `mode` di sini lolos kompiler meski salah provider: pemeriksaan properti
+     * berlebih hanya berlaku pada object literal yang ditulis langsung di tempatnya,
+     * bukan pada variabel seperti ini. Jadi kesalahannya baru akan muncul saat Prisma
+     * menolaknya waktu dijalankan.
+     */
+    const contains = { contains: query.q } as const;
 
     and.push({
       OR: [

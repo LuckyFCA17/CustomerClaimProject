@@ -1,7 +1,9 @@
 import "server-only";
 
 import type { CatalogRow } from "@/components/master/catalog-manager";
+import { RoleCode } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { readEnumList, readStringList } from "@/lib/json-lists";
 import type { CatalogSlug } from "@/lib/master-catalog";
 
 /**
@@ -150,8 +152,8 @@ export async function loadCatalogRows(slug: CatalogSlug): Promise<CatalogRow[]> 
 
       return rows.map((row) => ({
         ...base(row),
-        roleCodes: row.roleCodes,
-        extraEmails: row.extraEmails,
+        roleCodes: readEnumList(row.roleCodes, RoleCode),
+        extraEmails: readStringList(row.extraEmails),
         usageCount: 0,
         usageLabel: "",
       }));

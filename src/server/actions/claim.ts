@@ -114,6 +114,9 @@ export async function createClaimDraft(): Promise<never> {
       data: {
         status: "DRAFT",
         createdById: actor.id,
+        // Kosong ditulis di sini, bukan sebagai default kolom: MySQL melarang DEFAULT
+        // pada kolom TEXT. Lihat komentar kolomnya di prisma/schema.prisma.
+        qualityProblem: "",
         parts: {
           create: [{ side: "STANDARD" }, { side: "ACTUAL" }],
         },

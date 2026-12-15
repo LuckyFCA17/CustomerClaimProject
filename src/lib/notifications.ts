@@ -1,8 +1,9 @@
 import path from "node:path";
 
 import type { NotificationType, Prisma } from "@/generated/prisma/client";
-import type { RoleCode } from "@/generated/prisma/enums";
+import { RoleCode } from "@/generated/prisma/enums";
 import { db, type DbTransaction } from "@/lib/db";
+import { readEnumList, readStringList } from "@/lib/json-lists";
 import { sendMail } from "@/lib/mailer";
 import { storage } from "@/lib/storage";
 import { renderClaimEmail } from "@/emails/templates";
@@ -81,7 +82,7 @@ export async function dispatchNotification(notificationId: string): Promise<bool
     const { html, text } = await renderClaimEmail(notification.type, payload);
 
     const attachments = await Promise.all(
-      notification.attachmentPaths.map(async (relativePath) => ({
+      readStringList(notification.attachmentPaths).map(async (relativePath) => ({
         filename: path.basename(relativePath),
         content: await storage.read(relativePath),
         contentType: relativePath.endsWith(".pdf") ? "application/pdf" : undefined,
@@ -89,8 +90,8 @@ export async function dispatchNotification(notificationId: string): Promise<bool
     );
 
     await sendMail({
-      to: notification.recipients,
-      cc: notification.ccRecipients,
+      to: readStringList(notification.recipients),
+      cc: readStringList(notification.ccRecipients),
       subject: notification.subject,
       html,
       text,
@@ -168,9 +169,9 @@ export async function emailsForGroup(code: string): Promise<string[]> {
 
   if (!group || !group.isActive) return [];
 
-  const fromRoles = await emailsForRoles(group.roleCodes);
+  const fromRoles = await emailsForRoles(readEnumList(group.roleCodes, RoleCode));
 
-  return unique([...fromRoles, ...group.extraEmails]);
+  return unique([...fromRoles, ...readStringList(group.extraEmails)]);
 }
 
 /** Alamat anggota aktif satu departemen, opsional disaring per role. */

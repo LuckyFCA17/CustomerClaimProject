@@ -41,7 +41,7 @@ dari input sampai `Verified Closed`.
 |---|---|
 | Framework | Next.js 15 (App Router, Server Actions, TypeScript strict) |
 | Styling | Tailwind CSS v4 + shadcn/ui |
-| Database | PostgreSQL + Prisma ORM |
+| Database | MySQL 8.4 + Prisma ORM (driver adapter `@prisma/adapter-mariadb`) |
 | Auth | Auth.js (NextAuth v5), credentials + bcrypt, session JWT |
 | Form & validasi | react-hook-form + Zod (skema dipakai ulang client & server) |
 | Tabel | TanStack Table (server-side) |
@@ -54,12 +54,12 @@ dari input sampai `Verified Closed`.
 
 ## Setup
 
-Prasyarat: Node.js ≥ 20.11, pnpm 10, Docker (untuk Postgres & MailHog).
+Prasyarat: Node.js ≥ 20.11, pnpm 10, Docker (untuk MySQL & MailHog).
 
 ```bash
 pnpm install                  # postinstall menjalankan prisma generate
 pnpm env:init                 # membuat .env dan mengisi AUTH_SECRET
-pnpm db:up                    # Postgres :5432 + MailHog :8025
+pnpm db:up                    # MySQL :3306 + MailHog :8025
 pnpm db:migrate               # terapkan migrasi
 pnpm db:seed                  # role, departemen, pengguna, master data, 3 klaim contoh
 pnpm dev                      # http://localhost:3000
@@ -68,7 +68,7 @@ pnpm dev                      # http://localhost:3000
 | Layanan | Alamat | Kredensial |
 |---|---|---|
 | Portal | http://localhost:3000 | lihat [Akun demo](#akun-demo) |
-| Postgres | `localhost:5432` | `ncc` / `ncc`, database `ncc_portal` |
+| MySQL | `localhost:3306` | `ncc` / `ncc`, database `ncc_portal` |
 | MailHog (SMTP) | `localhost:1025` | — |
 | MailHog (web) | http://localhost:8025 | — |
 
@@ -84,13 +84,23 @@ salah, dan rinciannya tercatat di log server.
 <details>
 <summary>Tanpa Docker (mis. container CI tanpa daemon)</summary>
 
-Jalankan PostgreSQL 16 langsung di host dengan kredensial yang sama, sehingga `DATABASE_URL`
+Jalankan MySQL 8.4 langsung di host dengan kredensial yang sama, sehingga `DATABASE_URL`
 di `.env.example` tetap berlaku apa adanya:
 
 ```bash
-service postgresql start
-su postgres -c "psql -c \"CREATE ROLE ncc LOGIN PASSWORD 'ncc' CREATEDB;\""
-su postgres -c "createdb -O ncc ncc_portal"
+service mysql start
+mysql -u root -e "CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -e "CREATE USER 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
+```
+
+MySQL 8 memakai `caching_sha2_password`, dan lewat koneksi **tanpa TLS** klien harus
+mengambil kunci RSA server lebih dulu. Tanpa itu koneksi gagal dengan
+`ER_CANNOT_RETRIEVE_RSA_KEY`, yang pesannya tidak menyinggung TLS sama sekali. Dua jalan
+keluarnya, dan yang pertama lebih disukai:
+
+```
+?ssl=true                      # benar di jaringan pabrik
+?allowPublicKeyRetrieval=true  # hanya untuk localhost / jaringan tepercaya
 ```
 
 Untuk SMTP, jalankan penangkap bawaan repo di terminal terpisah:
@@ -112,7 +122,7 @@ Android**, jadi ada bagian yang tidak berfungsi. Ketahui ini dulu sebelum memasa
 | Komponen | Di Termux | Sebabnya |
 |---|---|---|
 | Next.js, Prisma Client, Auth.js | **jalan** | Prisma 7 memakai query compiler WASM, bukan engine Rust |
-| PostgreSQL | **jalan** | tersedia sebagai paket Termux |
+| MariaDB | **jalan** | tersedia sebagai paket Termux; MySQL sendiri tidak |
 | Penangkap SMTP + template email | **jalan** | JavaScript murni |
 | `prisma migrate` | **tidak** | schema-engine hanya ada untuk Linux glibc → pakai `pnpm db:apply-sql` |
 | Kompresi foto (`sharp`) | **opsional** | prebuilt-nya glibc; tanpa sharp foto tersimpan tanpa kompresi |
@@ -125,16 +135,18 @@ pencetakan dicatat di log dan tidak membatalkan perpindahan status klaim.
 ```bash
 # 1. Paket dasar
 pkg update && pkg upgrade
-pkg install nodejs-lts postgresql git
+pkg install nodejs-lts mariadb git
 npm install -g pnpm
 
-# 2. Nyalakan PostgreSQL (Termux tidak punya root, jadi datadir ada di $PREFIX)
-initdb $PREFIX/var/lib/postgresql
-pg_ctl -D $PREFIX/var/lib/postgresql status   # "server is running" = lewati baris berikut
-pg_ctl -D $PREFIX/var/lib/postgresql start
-createdb ncc_portal
-psql -d ncc_portal -c "CREATE ROLE ncc LOGIN PASSWORD 'ncc' CREATEDB;"
-psql -d ncc_portal -c "GRANT ALL ON SCHEMA public TO ncc;"
+# 2. Nyalakan MariaDB (Termux tidak punya root, jadi datadir ada di $PREFIX)
+#    MariaDB, bukan MySQL: hanya MariaDB yang tersedia sebagai paket Termux. Keduanya
+#    berbicara protokol yang sama dan driver `mariadb` melayani keduanya; bacalah catatan
+#    perbedaannya di bawah blok ini.
+mysql_install_db
+mariadbd-safe -u $(whoami) &
+sleep 5
+mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
 
 # 3. Ambil kode ke folder bernama ncc-portal — bukan CustomerClaimProject.
 #    Namanya sengaja dibedakan: `git clone` yang tidak sengaja dijalankan dari dalam
@@ -164,8 +176,15 @@ pnpm mail:sink                # sesi 1 · penangkap SMTP :1025 + penampil :1080
 pnpm boot                     # sesi 2 · http://localhost:3000
 ```
 
+**Pengembangan di Termux memakai MariaDB, produksi memakai MySQL 8.4.** Perbedaannya
+ditanggung driver dan Prisma, bukan oleh kode portal: skema dibangkitkan Prisma, collation
+`utf8mb4_unicode_ci` ada di keduanya, dan satu-satunya SQL tulisan tangan — pencacah nomor
+di `lib/numbering.ts` — memakai `ON DUPLICATE KEY UPDATE` dan `LAST_INSERT_ID()` yang
+berperilaku sama. Yang **tidak** teruji di MariaDB adalah autentikasi
+`caching_sha2_password`, karena MariaDB tidak memakainya; itu hanya muncul di produksi.
+
 `pnpm boot` adalah satu-satunya perintah yang perlu diingat untuk memakai portal. Ia
-memeriksa PostgreSQL, membangun ulang **hanya bila kodenya lebih baru daripada hasil
+memeriksa MySQL, membangun ulang **hanya bila kodenya lebih baru daripada hasil
 build**, lalu melayani dalam mode produksi. Jangan pakai `pnpm dev` di ponsel — alasannya
 di bagian *Unggah foto gagal* di bawah.
 
@@ -174,12 +193,12 @@ Buka `http://localhost:3000` di peramban ponsel yang sama. Masuk dengan akun dem
 Jalankan `termux-wake-lock` lebih dulu bila layar akan dimatikan: tanpa itu Android
 menghentikan proses latar belakang dan server ikut mati.
 
-Setiap kali Termux dibuka ulang, PostgreSQL perlu dinyalakan lagi — langkah 1–6 cukup
+Setiap kali Termux dibuka ulang, MariaDB perlu dinyalakan lagi — langkah 1–6 cukup
 sekali seumur pemasangan:
 
 ```bash
 termux-wake-lock
-pg_ctl -D $PREFIX/var/lib/postgresql start      # lewati bila sudah jalan
+mariadbd-safe -u $(whoami) &                    # lewati bila sudah jalan
 cd ~/ncc-portal && pnpm boot
 ```
 
@@ -438,7 +457,7 @@ Jalankan juga `termux-wake-lock` sebelum layar dimatikan.
 
 **Tidak bisa login?** Jalankan `pnpm checkup`. Satu perintah itu memeriksa posisi folder,
 `.env`, koneksi basis data, migrasi, seed, dan SMTP sekaligus, lalu menyebut perintah
-perbaikannya. Penyebab tersering di Termux adalah PostgreSQL yang belum dinyalakan
+perbaikannya. Penyebab tersering di Termux adalah MariaDB yang belum dinyalakan
 ulang setelah ponsel di-restart.
 
 ### Membuka dari peramban Android
@@ -473,8 +492,8 @@ Dua pesan yang tampak menakutkan padahal bukan kegagalan:
 
 | Pesan | Artinya |
 |---|---|
-| `pg_ctl: another server might be running` · `lock file "postmaster.pid" already exists` | PostgreSQL **sudah** jalan. Pastikan dengan `pg_ctl -D $PREFIX/var/lib/postgresql status`, lalu lanjutkan |
-| `pg_ctl: could not start server` setelah pesan di atas | Yang gagal adalah menyalakan server **kedua**, bukan yang pertama |
+| `Another MariaDB daemon already running` · `mysqld_safe … already exists` | MariaDB **sudah** jalan. Pastikan dengan `mysqladmin -u $(whoami) ping`, lalu lanjutkan |
+| `Starting mariadbd daemon … ended` segera setelah pesan di atas | Yang gagal adalah menyalakan server **kedua**, bukan yang pertama |
 
 Sebaliknya, pesan yang sering terlewat: `pnpm` apa pun yang dijalankan dari luar folder
 proyek berhenti dengan "No package.json found". Bila itu terjadi pada langkah 6, tabel
@@ -516,7 +535,7 @@ Tanpa itu foto tetap terunggah, hanya saja disimpan apa adanya tanpa diperkecil 
 | `pnpm lint` | ESLint |
 | `pnpm test` | Unit test Vitest |
 | `pnpm test:e2e` | E2E Playwright — basis data `*_e2e` sendiri, server mode produksi di port 3100 |
-| `pnpm db:up` / `pnpm db:down` | Menyalakan/mematikan Postgres + MailHog |
+| `pnpm db:up` / `pnpm db:down` | Menyalakan/mematikan MySQL + MailHog |
 | `pnpm db:migrate` | `prisma migrate dev` |
 | `pnpm db:seed` | Mengisi data awal (idempotent) |
 | `pnpm db:studio` | Prisma Studio |
@@ -1068,8 +1087,8 @@ di salah satunya, dan yang dipercaya auditor adalah yang punya buktinya.
 
 Nilai enum `EFFECTIVENESS_PLAN` **tetap ada** di skema dan barisnya tetap tersimpan. CPAR yang
 sudah disetujui dan dicetak memuat isian itu; menghapusnya berarti mengubah isi dokumen yang sudah
-ditandatangani orang — dan di Postgres satu nilai enum tidak dapat dibuang tanpa membuat ulang
-tipenya. Yang berubah tiga hal, lewat `RETIRED_SECTIONS` di `lib/cpar.ts`:
+ditandatangani orang — dan membuang satu nilai enum berarti `ALTER TABLE` atas seluruh tabel
+yang memakainya. Yang berubah tiga hal, lewat `RETIRED_SECTIONS` di `lib/cpar.ts`:
 
 | Berubah | Caranya |
 | --- | --- |
@@ -1696,7 +1715,7 @@ flowchart TB
         files["storage.ts → disk"]
     end
 
-    db[("PostgreSQL<br/>Prisma · soft delete")]
+    db[("MySQL 8.4<br/>Prisma · soft delete")]
 
     ui --> mw --> sa
     sa --> perm
