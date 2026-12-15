@@ -160,8 +160,12 @@ git checkout claude/nid-customer-claim-portal-tcippa
 pwd                           # harus /data/data/com.termux/files/home/ncc-portal
 
 # 4. Pasang dependensi. Lewati build script supaya sharp tidak menggagalkan install.
+#    `--ignore-scripts` ikut melewati postinstall, jadi KEDUA pembangkit di bawah harus
+#    dijalankan sendiri. Yang kedua sering terlupa, dan gejalanya bukan pesan yang jelas
+#    melainkan build gagal dengan "Cannot find module '@/generated/soft-delete-relations'".
 pnpm install --ignore-scripts
 pnpm exec prisma generate
+node scripts/generate-soft-delete-relations.mjs
 
 # 5. Siapkan .env (AUTH_SECRET dibuatkan otomatis)
 pnpm env:init
@@ -175,6 +179,56 @@ pnpm db:seed
 pnpm mail:sink                # sesi 1 · penangkap SMTP :1025 + penampil :1080
 pnpm boot                     # sesi 2 · http://localhost:3000
 ```
+
+<details>
+<summary>Memutakhirkan pemasangan Termux yang sudah memakai PostgreSQL</summary>
+
+Portal ini sebelumnya memakai PostgreSQL. Pemasangan lama tidak dapat dipakai apa adanya:
+skema, migrasi, dan driver-nya semua berganti. Urutannya begini, dan **data lama tidak ikut
+berpindah** — lihat catatan di bawah.
+
+```bash
+cd ~/ncc-portal
+git pull
+git checkout claude/nid-customer-claim-portal-tcippa
+
+# 1. Pasang dan nyalakan MariaDB (PostgreSQL boleh dibiarkan; portnya berbeda)
+pkg install mariadb
+mysql_install_db
+mariadbd-safe -u $(whoami) &
+sleep 5
+mysql -u $(whoami) -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u $(whoami) -e "CREATE USER IF NOT EXISTS 'ncc'@'%' IDENTIFIED BY 'ncc'; GRANT ALL ON ncc_portal.* TO 'ncc'@'%';"
+
+# 2. Dependensi berubah: @prisma/adapter-mariadb + mariadb masuk, pg keluar
+pnpm install --ignore-scripts
+pnpm exec prisma generate
+node scripts/generate-soft-delete-relations.mjs
+
+# 3. Ubah DATABASE_URL di .env dengan tangan.
+#    `pnpm env:init` TIDAK menimpa .env yang sudah ada, jadi baris lama akan tetap
+#    menunjuk postgresql:// dan portal gagal menyala tanpa menyebut sebabnya.
+#    Baris barunya:
+#      DATABASE_URL="mysql://ncc:ncc@127.0.0.1:3306/ncc_portal"
+
+# 4. Bangun skema dari nol di MariaDB, lalu isi data awal
+pnpm db:apply-sql
+pnpm db:seed
+
+# 5. Periksa sebelum menjalankan
+pnpm checkup
+```
+
+**Data lama tidak ikut berpindah.** Isi basis data PostgreSQL tetap di sana dan tidak
+disentuh, tetapi tidak ada jalur otomatis memindahkannya: nama tipe, bentuk enum, dan
+enam kolom daftar semuanya berubah bentuk. Bila ada klaim yang perlu dipertahankan,
+catat nomornya sebelum pindah dan masukkan ulang lewat portal — jumlahnya pada basis data
+pengembangan biasanya kecil, dan memasukkannya ulang jauh lebih murah daripada menulis
+skrip pemindahan sekali pakai yang tidak akan pernah diuji.
+
+PostgreSQL boleh dicopot setelah yakin tidak ada yang dibutuhkan: `pkg uninstall postgresql`.
+
+</details>
 
 **Pengembangan di Termux memakai MariaDB, produksi memakai MySQL 8.4.** Perbedaannya
 ditanggung driver dan Prisma, bukan oleh kode portal: skema dibangkitkan Prisma, collation
