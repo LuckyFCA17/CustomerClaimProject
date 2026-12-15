@@ -35,6 +35,16 @@ export async function connectDb(connectionString, { multipleStatements = false }
 }
 
 /**
+ * Perintah klien yang disarankan, selalu lewat TCP.
+ *
+ * `mariadb -u …` tanpa host memakai socket lokal, dan di Termux socket itu sering tidak
+ * pernah dibuat: perintahnya berhenti dengan ERROR 2002 meski servernya jalan dan
+ * melayani TCP. Saran yang mati di langkah pertama lebih buruk daripada tidak ada saran,
+ * karena pembacanya menyangka sudah menjalankannya.
+ */
+const CLIENT = "mariadb --protocol=TCP -h 127.0.0.1 -P 3306 -u root";
+
+/**
  * Saran yang cocok dengan kegagalannya, bukan satu saran untuk semua.
  *
  * Dulu setiap kegagalan koneksi dijawab "nyalakan MySQL lebih dulu". Pada kegagalan
@@ -52,8 +62,26 @@ function remedy(error) {
       "  anonim ''@'localhost' yang dibuat mariadb-install-db membajak 'ncc'@'%',\n" +
       "  karena host yang lebih spesifik menang dalam pencocokan akun MySQL.\n" +
       "  Obatnya membuat akunnya secara eksplisit untuk localhost:\n" +
-      "    mysql -u $(whoami) -e \"CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc';\"\n" +
-      "    mysql -u $(whoami) -e \"GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;\""
+      `    ${CLIENT} -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc';"\n` +
+      `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"`
+    );
+  }
+
+  /*
+   * 1044 ER_DBACCESS_DENIED_ERROR — akunnya sah, tetapi tidak berhak atas basis data itu.
+   *
+   * Dibedakan dari 1049 dengan sengaja: dari sisi pemakai keduanya terasa sama ("basis
+   * datanya kenapa?"), tetapi obatnya berbeda. 1049 berarti basis datanya tidak ada; 1044
+   * berarti ada tetapi tertutup — atau tidak ada dan akun itu tak boleh melihatnya,
+   * sehingga MySQL sengaja tidak membedakan keduanya bagi pemanggil yang tak berhak.
+   */
+  if (code === 1044) {
+    return (
+      "  Akunnya diterima, tetapi tidak berhak atas basis data itu — atau basis datanya\n" +
+      "  memang belum ada. Buat dan beri haknya sekaligus:\n" +
+      `    ${CLIENT} -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"\n` +
+      `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"\n` +
+      "  Lalu bangun skemanya: pnpm db:apply-sql && pnpm db:seed"
     );
   }
 
@@ -61,7 +89,9 @@ function remedy(error) {
   if (code === 1049) {
     return (
       "  Server berjalan dan akunnya diterima, tetapi basis datanya belum ada:\n" +
-      "    mysql -u $(whoami) -e \"CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\""
+      `    ${CLIENT} -e "CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"\n` +
+      `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"\n` +
+      "  Lalu bangun skemanya: pnpm db:apply-sql && pnpm db:seed"
     );
   }
 
