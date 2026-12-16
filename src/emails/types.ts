@@ -65,6 +65,7 @@ export const NOTIFICATION_LABEL: Record<NotificationType, string> = {
   CLAIM_REVISION_REQUEST: "Claim Revision Request",
   NEW_CUSTOMER_CLAIM: "New Customer Claim Notification",
   CPAR_REQUEST: "CPAR Request / Job Request",
+  CPAR_CANCELLED: "CPAR Cancellation Notification",
   CLAIM_IGNORATION: "Claim Ignoration Notification",
   CPAR_DAILY_REMINDER: "Follow Up Daily Reminder",
   CPAR_REVIEW_REQUEST: "CPAR Review Request",

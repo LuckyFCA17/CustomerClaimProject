@@ -9,6 +9,7 @@ import { after } from "next/server";
 import type { CparSectionKey } from "@/generated/prisma/enums";
 import { readRequestContext, writeAuditLog } from "@/lib/audit";
 import { assertTransition } from "@/lib/claim-state";
+import { CPAR_STAGE_CLAIM_STATUS } from "@/lib/cpar-stage";
 import {
   ACTION_ITEM_ENTITY,
   ACTION_PLAN_SECTIONS,
@@ -105,6 +106,10 @@ async function loadCpar(cparId: string) {
 function toContext(cpar: LoadedCpar): ClaimContext {
   return {
     status: cpar.claim.status,
+    // Gerbangnya tahap CPAR ini sendiri, bukan status klaim. Status klaim melaporkan
+    // CPAR yang paling tertinggal, dan menilai aksi atas satu CPAR dengan angka itu
+    // menolak pekerjaan yang sah. Lihat docs/adr/0001-gate-status-dari-tahap-cpar.md.
+    gateStatus: CPAR_STAGE_CLAIM_STATUS[cpar.status],
     createdById: cpar.claim.createdById,
     /*
      * Hanya CPAR yang sedang dikerjakan, bukan seluruh CPAR klaimnya.
@@ -222,7 +227,7 @@ export async function saveCparSection(cparId: string, input: unknown): Promise<A
     const isFirstFill = cpar.claim.status === "CPAR_ISSUED";
 
     if (isFirstFill) {
-      assertTransition(cpar.claim.status, "CPAR_IN_PROGRESS", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_IN_PROGRESS", actor.roles);
     }
 
     await db.$transaction(async (tx) => {
@@ -314,7 +319,7 @@ export async function saveCparTemporaryAction(
     const isFirstFill = cpar.claim.status === "CPAR_ISSUED";
 
     if (isFirstFill) {
-      assertTransition(cpar.claim.status, "CPAR_IN_PROGRESS", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_IN_PROGRESS", actor.roles);
     }
 
     await db.$transaction(async (tx) => {
@@ -413,7 +418,7 @@ export async function saveCparProcessFlow(cparId: string, input: unknown): Promi
     const isFirstFill = cpar.claim.status === "CPAR_ISSUED";
 
     if (isFirstFill) {
-      assertTransition(cpar.claim.status, "CPAR_IN_PROGRESS", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_IN_PROGRESS", actor.roles);
     }
 
     await db.$transaction(async (tx) => {
@@ -513,7 +518,7 @@ export async function saveCparRootCause(cparId: string, input: unknown): Promise
     const isFirstFill = cpar.claim.status === "CPAR_ISSUED";
 
     if (isFirstFill) {
-      assertTransition(cpar.claim.status, "CPAR_IN_PROGRESS", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_IN_PROGRESS", actor.roles);
     }
 
     await db.$transaction(async (tx) => {
@@ -659,7 +664,7 @@ export async function saveCparActionPlan(cparId: string, input: unknown): Promis
     const isFirstFill = cpar.claim.status === "CPAR_ISSUED";
 
     if (isFirstFill) {
-      assertTransition(cpar.claim.status, "CPAR_IN_PROGRESS", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_IN_PROGRESS", actor.roles);
     }
 
     await db.$transaction(async (tx) => {
@@ -1316,7 +1321,7 @@ export async function submitCparFinal(cparId: string): Promise<ActionResult> {
     const context = toContext(cpar);
 
     assertCan(actor, "cpar.submitFinal", context);
-    assertTransition(cpar.claim.status, "CPAR_UNDER_VERIFICATION", actor.roles);
+    assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_UNDER_VERIFICATION", actor.roles);
 
     /**
      * Dua gerbang, dilaporkan sekaligus.
@@ -1462,7 +1467,7 @@ export async function verifyCpar(cparId: string, input: unknown): Promise<Action
     const willTransition = decision === "REVISE" || progress.isComplete;
 
     if (willTransition) {
-      assertTransition(cpar.claim.status, nextStatus, actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], nextStatus, actor.roles);
     }
 
     const requestContext = await readRequestContext();

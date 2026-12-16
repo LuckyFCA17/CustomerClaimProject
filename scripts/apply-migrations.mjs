@@ -3,7 +3,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
 import "dotenv/config";
-import pg from "pg";
+
+import { connectDb, dropAllTables, existingTables } from "./lib/db.mjs";
 
 /**
  * Menerapkan migrasi Prisma tanpa schema-engine.
@@ -11,6 +12,13 @@ import pg from "pg";
  * `prisma migrate` menjalankan schema-engine, sebuah binary Rust yang hanya tersedia
  * untuk Linux glibc. Di Termux (Android, bionic libc) binary itu tidak dapat dijalankan,
  * sehingga basis data tidak bisa disiapkan dengan cara biasa.
+ *
+ * Satu hal berubah sejak pindah ke MySQL dan tidak dapat dipulihkan: **DDL MySQL tidak
+ * transaksional.** `BEGIN` tidak membungkus `CREATE TABLE`; MySQL malah melakukan commit
+ * implisit pada tiap pernyataan DDL. Jadi migrasi yang gagal di tengah meninggalkan basis
+ * data separuh jalan, dan catatannya tidak ikut tertulis. Yang tersisa adalah pesan yang
+ * menyebut persis itu, plus `--reset` untuk membangun ulang dari nol. Di Postgres dulu
+ * kegagalan seperti itu dibatalkan sendiri oleh transaksinya.
  *
  * Skrip ini membaca berkas migration.sql yang sama persis, menjalankannya berurutan,
  * lalu mencatatnya di tabel _prisma_migrations dengan checksum yang sama seperti yang
@@ -20,8 +28,8 @@ import pg from "pg";
  *   node scripts/apply-migrations.mjs [--dry-run] [--repair] [--reset]
  *
  * --dry-run  sebutkan apa yang akan diterapkan, tanpa mengubah apa pun
- * --repair   catatan migrasi ada tapi tabelnya tidak; ulangi dari awal (schema harus kosong)
- * --reset    HAPUS seluruh isi schema public lalu bangun ulang dari nol
+ * --repair   catatan migrasi ada tapi tabelnya tidak; ulangi dari awal (basis data harus kosong)
+ * --reset    HAPUS seluruh tabel lalu bangun ulang dari nol
  */
 
 const MIGRATIONS_DIR = path.resolve("prisma/migrations");
@@ -45,99 +53,62 @@ async function migrationFolders() {
     .sort(); // nama folder diawali timestamp, jadi urutan abjad = urutan waktu
 }
 
-/** Tabel inti yang benar-benar ada di schema public saat ini. */
-async function existingCoreTables(client) {
-  const { rows } = await client.query(
-    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1)`,
-    [CORE_TABLES],
-  );
-
-  return rows.map((row) => row.tablename);
-}
-
 async function main() {
-  const connectionString = process.env.DATABASE_URL;
-
-  if (!connectionString) {
-    throw new Error("DATABASE_URL belum diset. Salin .env.example ke .env terlebih dahulu.");
-  }
-
-  const client = new pg.Client({ connectionString });
+  const conn = await connectDb(process.env.DATABASE_URL, { multipleStatements: true });
 
   try {
-    await client.connect();
-  } catch (error) {
-    // Perintah ini kini juga dijalankan `pnpm serve`, jadi pesannya harus menyebut
-    // obatnya — bukan galat koneksi mentah di tengah rangkaian build.
-    const reason = error instanceof Error ? error.message : String(error);
-
-    throw new Error(
-      `Tidak dapat terhubung ke basis data: ${reason}\n` +
-        "  Nyalakan PostgreSQL lebih dulu — Termux: pg_ctl -D $PREFIX/var/lib/postgresql start",
-    );
-  }
-
-  try {
-    // PostgreSQL 15 ke atas tidak lagi memberi hak CREATE pada schema public kepada
-    // semua orang. Tanpa pemeriksaan ini, migrasi pertama gagal di tengah dengan
-    // "permission denied for schema public" — benar, tapi tidak menyebut obatnya.
-    const { rows: grants } = await client.query(
-      `SELECT has_schema_privilege(current_user, 'public', 'CREATE') AS allowed`,
-    );
-
-    if (!grants[0].allowed) {
-      throw new Error(
-        `Pengguna basis data saat ini tidak boleh membuat tabel di schema public.\n` +
-          `  Jalankan sebagai pemilik basis data:\n` +
-          `    psql -d ${new URL(connectionString).pathname.slice(1)} ` +
-          `-c "GRANT ALL ON SCHEMA public TO ${new URL(connectionString).username};"`,
-      );
-    }
-
     if (reset && !dryRun) {
-      // Membangun ulang schema sekaligus menghapus _prisma_migrations, jadi catatan dan
+      // Membuang seluruh tabel sekaligus menghapus _prisma_migrations, jadi catatan dan
       // isi basis data pasti kembali sejalan. Destruktif, dan hanya terjadi bila --reset
       // disebut secara eksplisit.
-      console.log("  ! --reset: seluruh isi schema public dihapus");
-      await client.query(`DROP SCHEMA public CASCADE`);
-      await client.query(`CREATE SCHEMA public`);
+      const dropped = await dropAllTables(conn);
+      console.log(`  ! --reset: ${dropped} tabel dihapus`);
     }
 
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
-        "id"                  VARCHAR(36)  PRIMARY KEY,
-        "checksum"            VARCHAR(64)  NOT NULL,
-        "finished_at"         TIMESTAMPTZ,
-        "migration_name"      VARCHAR(255) NOT NULL,
-        "logs"                TEXT,
-        "rolled_back_at"      TIMESTAMPTZ,
-        "started_at"          TIMESTAMPTZ  NOT NULL DEFAULT now(),
-        "applied_steps_count" INTEGER      NOT NULL DEFAULT 0
-      )
+    /*
+     * Bentuk tabelnya mengikuti yang dibuat Prisma di MySQL, bukan terjemahan dari versi
+     * Postgres: `TIMESTAMPTZ` tidak ada di MySQL, dan `DATETIME(3)` yang dipakai Prisma
+     * menyimpan milidetik seperti aslinya. Nama dan lebar kolomnya harus sama persis,
+     * sebab `prisma migrate status` di mesin biasa membaca tabel yang sama.
+     */
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`_prisma_migrations\` (
+        \`id\`                  VARCHAR(36)  NOT NULL,
+        \`checksum\`            VARCHAR(64)  NOT NULL,
+        \`finished_at\`         DATETIME(3)  NULL,
+        \`migration_name\`      VARCHAR(255) NOT NULL,
+        \`logs\`                TEXT         NULL,
+        \`rolled_back_at\`      DATETIME(3)  NULL,
+        \`started_at\`          DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`applied_steps_count\` INTEGER UNSIGNED NOT NULL DEFAULT 0,
+        PRIMARY KEY (\`id\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
 
     if (repair && !reset && !dryRun) {
       // Mengosongkan catatan saja tidak cukup bila tabelnya masih separuh ada: migrasi
       // pertama akan berhenti di objek yang sudah eksis, dan basis data tertinggal lebih
       // kacau daripada sebelum perbaikan dimulai. Jadi diperiksa dulu, bukan sesudah.
-      const leftovers = await existingCoreTables(client);
+      const leftovers = await existingTables(conn, CORE_TABLES);
 
       if (leftovers.length > 0) {
         throw new Error(
-          `Schema public masih berisi tabel ${leftovers.join(", ")}, jadi migrasi tidak bisa\n` +
-            `  diulang dari awal. --repair hanya untuk schema yang sudah kosong.\n` +
+          `Basis data masih berisi tabel ${leftovers.join(", ")}, jadi migrasi tidak bisa\n` +
+            `  diulang dari awal. --repair hanya untuk basis data yang sudah kosong.\n` +
             `  Untuk membangun ulang dari nol (SELURUH DATA HILANG): pnpm db:apply-sql --reset`,
         );
       }
 
-      const { rowCount } = await client.query(`DELETE FROM "_prisma_migrations"`);
-      console.log(`  · catatan migrasi dikosongkan (${rowCount} baris) — seluruhnya akan diulang`);
+      const result = await conn.query("DELETE FROM `_prisma_migrations`");
+      console.log(
+        `  · catatan migrasi dikosongkan (${result.affectedRows} baris) — seluruhnya akan diulang`,
+      );
     }
 
-    const { rows } = await client.query(
-      `SELECT "migration_name" FROM "_prisma_migrations" WHERE "rolled_back_at" IS NULL`,
+    const rows = await conn.query(
+      "SELECT `migration_name` AS name FROM `_prisma_migrations` WHERE `rolled_back_at` IS NULL",
     );
-    const applied = new Set(rows.map((row) => row.migration_name));
+    const applied = new Set(rows.map((row) => row.name));
 
     const folders = await migrationFolders();
     let count = 0;
@@ -155,22 +126,29 @@ async function main() {
         continue;
       }
 
-      // Satu migrasi = satu transaksi. Kalau gagal di tengah, basis data tidak
-      // tertinggal separuh jalan tanpa catatan.
-      await client.query("BEGIN");
-
+      /*
+       * Tanpa transaksi, dan itu bukan kelalaian.
+       *
+       * MySQL melakukan commit implisit pada setiap pernyataan DDL, sehingga `BEGIN` di
+       * sini hanya akan memberi rasa aman yang palsu: `CREATE TABLE` yang sudah jalan tidak
+       * akan ikut dibatalkan oleh `ROLLBACK`. Yang dapat dilakukan adalah menyebut keadaan
+       * sebenarnya ketika gagal, supaya orang berikutnya tahu basis datanya separuh jalan.
+       */
       try {
-        await client.query(sql);
-        await client.query(
-          `INSERT INTO "_prisma_migrations"
-             ("id", "checksum", "migration_name", "started_at", "finished_at", "applied_steps_count")
-           VALUES ($1, $2, $3, now(), now(), 1)`,
+        await conn.query(sql);
+        await conn.query(
+          "INSERT INTO `_prisma_migrations`" +
+            " (`id`, `checksum`, `migration_name`, `started_at`, `finished_at`, `applied_steps_count`)" +
+            " VALUES (?, ?, ?, NOW(3), NOW(3), 1)",
           [randomUUID(), checksumOf(sql), name],
         );
-        await client.query("COMMIT");
       } catch (error) {
-        await client.query("ROLLBACK");
-        throw new Error(`Migrasi ${name} gagal: ${error instanceof Error ? error.message : error}`);
+        throw new Error(
+          `Migrasi ${name} gagal: ${error instanceof Error ? error.message : error}\n` +
+            "  DDL MySQL tidak transaksional, jadi sebagian pernyataan mungkin sudah jalan\n" +
+            "  sementara migrasinya TIDAK tercatat. Bangun ulang dari nol dengan:\n" +
+            "    pnpm db:apply-sql --reset   (SELURUH DATA HILANG)",
+        );
       }
 
       console.log(`  · ${name} — diterapkan`);
@@ -183,10 +161,10 @@ async function main() {
     }
 
     // Catatan di _prisma_migrations bisa bertahan meski tabelnya hilang — misalnya
-    // setelah schema public di-drop. Tanpa pemeriksaan ini skrip akan melaporkan
+    // setelah tabelnya dibuang manual. Tanpa pemeriksaan ini skrip akan melaporkan
     // "sudah diterapkan" untuk basis data yang sebenarnya kosong, dan kegagalannya
     // baru muncul jauh kemudian sebagai "tidak bisa login".
-    const present = await existingCoreTables(client);
+    const present = await existingTables(conn, CORE_TABLES);
     const missing = CORE_TABLES.filter((table) => !present.includes(table));
 
     if (missing.length > 0) {
@@ -199,7 +177,7 @@ async function main() {
 
     console.log(`Selesai. ${count} migrasi baru diterapkan; tabel inti terverifikasi ada.`);
   } finally {
-    await client.end();
+    await conn.end();
   }
 }
 

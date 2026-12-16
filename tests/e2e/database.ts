@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import pg from "pg";
+import mariadb from "mariadb";
 
 /**
  * Basis data khusus E2E.
@@ -33,62 +33,64 @@ export function testDatabaseUrl(): string {
   return url.toString();
 }
 
-/** URL ke basis data `postgres`, dipakai untuk membuat basis data uji bila belum ada. */
-function adminUrl(target: string): string {
+/**
+ * Parameter koneksi tanpa memilih basis data, untuk membuat basis data uji bila belum ada.
+ *
+ * Tidak menunjuk basis data bawaan seperti versi Postgres-nya yang memakai `postgres`:
+ * MySQL tidak punya basis data yang pasti ada dan pasti boleh diakses akun portal, dan
+ * `mysql` maupun `information_schema` belum tentu terbuka bagi pengguna terbatas.
+ */
+function adminConfig(target: string) {
   const url = new URL(target);
 
-  url.pathname = "/postgres";
-
-  return url.toString();
-}
-
-async function run(sql: string, connectionString: string): Promise<void> {
-  const client = new pg.Client({ connectionString });
-
-  await client.connect();
-
-  try {
-    await client.query(sql);
-  } finally {
-    await client.end();
-  }
+  return {
+    host: url.hostname,
+    port: Number(url.port || 3306),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    allowPublicKeyRetrieval: url.searchParams.get("allowPublicKeyRetrieval") === "true",
+    ssl: url.searchParams.get("ssl") === "true" ? {} : undefined,
+  };
 }
 
 /**
- * Menyiapkan basis data uji dari nol: dibuat bila belum ada, lalu skemanya dikosongkan,
- * migrasi diterapkan, dan seed dijalankan.
+ * Menyiapkan basis data uji dari nol: dibuat bila belum ada, lalu seluruh tabelnya
+ * dibuang, migrasi diterapkan, dan seed dijalankan.
  *
- * Mengosongkan skema — bukan menghapus basis datanya — supaya koneksi yang menganggur
- * tidak menghalangi. `DROP DATABASE` gagal selama masih ada satu saja klien tersambung,
- * dan pada mesin pengembangan selalu ada.
+ * Tabelnya dibuang — bukan basis datanya — supaya koneksi yang menganggur tidak
+ * menghalangi. `DROP DATABASE` gagal selama masih ada satu saja klien tersambung, dan
+ * pada mesin pengembangan selalu ada.
  */
 export async function resetTestDatabase(): Promise<string> {
   const url = testDatabaseUrl();
   const name = new URL(url).pathname.replace(/^\//, "");
 
-  const admin = new pg.Client({ connectionString: adminUrl(url) });
-  await admin.connect();
+  const admin = await mariadb.createConnection(adminConfig(url));
 
   try {
-    const existing = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
-
-    if (existing.rowCount === 0) {
-      // Nama basis data tidak bisa diparameterkan; ia sudah diturunkan dari DATABASE_URL
-      // milik pemilik mesin ini, bukan dari masukan luar.
-      await admin.query(`CREATE DATABASE "${name.replace(/"/g, '""')}"`);
-    }
+    // Nama basis data tidak bisa diparameterkan; ia sudah diturunkan dari DATABASE_URL
+    // milik pemilik mesin ini, bukan dari masukan luar.
+    await admin.query(
+      `CREATE DATABASE IF NOT EXISTS \`${name.replaceAll("`", "``")}\`` +
+        " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+    );
   } finally {
     await admin.end();
   }
 
-  await run("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;", url);
-
+  /*
+   * Dikosongkan lewat skrip yang sama dengan yang dipakai orang, bukan lewat SQL sendiri.
+   *
+   * `--reset` di apply-migrations.mjs sudah tahu cara membuang tabel yang saling merujuk
+   * (foreign key dimatikan sementara), dan memakainya di sini berarti jalur itu ikut teruji
+   * setiap kali E2E dijalankan.
+   */
   const env = { ...process.env, DATABASE_URL: url };
 
   // Migrasi diterapkan lewat skrip SQL yang sama dengan yang dipakai di Termux, bukan
   // lewat `prisma migrate deploy` — supaya yang diuji adalah jalur yang benar-benar
   // dipakai memasang portal.
-  await exec("node", ["scripts/apply-migrations.mjs"], { env, timeout: 120_000 });
+  await exec("node", ["scripts/apply-migrations.mjs", "--reset"], { env, timeout: 120_000 });
   await exec("pnpm", ["exec", "tsx", "prisma/seed.ts"], { env, timeout: 180_000 });
 
   return url;

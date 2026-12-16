@@ -124,11 +124,28 @@ describe("claimFilterWhere", () => {
     expect(fields).toContain("cpars");
   });
 
-  it("mencari tanpa membedakan huruf besar kecil", () => {
+  it("tidak mengirim argumen `mode`, yang hanya ada pada provider Postgres", () => {
+    /*
+     * Pencarian tetap mengabaikan besar-kecil huruf, tetapi yang mengurusnya sekarang
+     * collation tabel (`utf8mb4_unicode_ci`), bukan argumen query.
+     *
+     * Uji ini menjaga arah sebaliknya dari sebelumnya, dan itu disengaja: `mode` yang
+     * tertinggal tidak akan tertangkap kompiler — pemeriksaan properti berlebih hanya
+     * berlaku pada object literal yang ditulis langsung di tempatnya, bukan pada variabel
+     * `contains` yang dipakai bersama sembilan field. Yang akan terjadi tanpa uji ini
+     * adalah Prisma menolaknya saat halaman daftar klaim dibuka.
+     */
     const where = claimFilterWhere(parseClaimQuery({ q: "CLIP" }));
     const or = (where.AND as { OR?: Record<string, { mode?: string }>[] }[])[0].OR ?? [];
 
-    expect(or[0].claimNo?.mode).toBe("insensitive");
+    expect(or[0].claimNo).toEqual({ contains: "CLIP" });
+    expect(or[0].claimNo?.mode).toBeUndefined();
+
+    // Kesembilan field memakai objek yang sama, jadi tidak ada satu pun yang tertinggal.
+    for (const entry of or) {
+      const filter = Object.values(entry)[0] as { mode?: string } | undefined;
+      expect(filter?.mode).toBeUndefined();
+    }
   });
 
   it("menyaring rentang tanggal kejadian sampai akhir hari terakhirnya", () => {

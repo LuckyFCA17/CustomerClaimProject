@@ -14,6 +14,8 @@ import {
   type RequestedDocument,
   type RequestedDocumentFile,
 } from "@/components/cpar/initial-documents";
+import { CparSectionKey } from "@/generated/prisma/enums";
+import { readEnumList } from "@/lib/json-lists";
 import { ProblemDescriptionPanel } from "@/components/cpar/problem-description";
 import { ProcessFlowEditor } from "@/components/cpar/process-flow-editor";
 import { RootCauseEditor } from "@/components/cpar/root-cause-editor";
@@ -184,7 +186,7 @@ export default async function CparPage({ params }: { params: Promise<{ id: strin
     role: entry.role,
     decision: entry.decision,
     comment: entry.comment,
-    targetSections: entry.targetSections,
+    targetSections: readEnumList(entry.targetSections, CparSectionKey),
     cycle: entry.cycle,
     decidedAt: entry.decidedAt,
     verifierName: entry.verifier.name,

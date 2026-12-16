@@ -1,18 +1,26 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: ncc-postgres
+  mysql:
+    # 8.4 menyamai versi yang dipakai tim IT di produksi, bukan versi terbaru: beda minor
+    # pada MySQL membawa beda perilaku autentikasi dan collation.
+    image: mysql:8.4
+    container_name: ncc-mysql
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ncc
-      POSTGRES_PASSWORD: ncc
-      POSTGRES_DB: ncc_portal
+      MYSQL_ROOT_PASSWORD: ncc
+      MYSQL_DATABASE: ncc_portal
+      MYSQL_USER: ncc
+      MYSQL_PASSWORD: ncc
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - ncc-postgres-data:/var/lib/postgresql/data
+      - ncc-mysql-data:/var/lib/mysql
+    command:
+      # Collation disamakan dengan yang dipakai Prisma saat membuat tabel, supaya tabel
+      # buatan tangan dan buatan migrasi tidak berbeda aturan perbandingannya.
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ncc -d ncc_portal"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "ncc", "-pncc"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -30,4 +38,4 @@ services:
       driver: none
 
 volumes:
-  ncc-postgres-data:
+  ncc-mysql-data:

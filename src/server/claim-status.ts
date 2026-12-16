@@ -1,5 +1,5 @@
 import type { ClaimStatus } from "@/generated/prisma/enums";
-import { claimStatusFor } from "@/lib/cpar-stage";
+import { CPAR_PHASE_CLAIM_STATUSES, claimStatusFor } from "@/lib/cpar-stage";
 import type { DbTransaction } from "@/lib/db";
 
 /**
@@ -43,7 +43,31 @@ export async function syncClaimStatus(
     tx.cpar.findMany({ where: { claimId }, select: { status: true, closedAt: true } }),
   ]);
 
-  if (!claim || cpars.length === 0) return null;
+  if (!claim) return null;
+
+  /*
+   * Klaim yang kehilangan seluruh CPAR-nya kembali ke `PUBLISHED`.
+   *
+   * Ini satu-satunya jalan status klaim bergerak **mundur** keluar dari fase CPAR, dan
+   * ia ada karena pembatalan CPAR: membatalkan CPAR terakhir mengembalikan klaim ke
+   * keadaan sebelum ada CPAR sama sekali — terbit, menunggu keputusan, dan `claim.ignore`
+   * terbuka lagi dari sana, tanpa aturan tambahan. Lihat
+   * docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md.
+   *
+   * Syarat statusnya tidak bisa dilewatkan: klaim DRAFT, yang menunggu review, yang
+   * diminta revisi, maupun yang sudah IGNORED juga tidak punya CPAR, dan tak satu pun
+   * dari mereka boleh tersentuh di sini.
+   */
+  if (cpars.length === 0) {
+    if (!CPAR_PHASE_CLAIM_STATUSES.has(claim.status)) return null;
+
+    await tx.claim.update({
+      where: { id: claimId },
+      data: { status: "PUBLISHED", closedAt: null },
+    });
+
+    return "PUBLISHED";
+  }
 
   const next = claimStatusFor(cpars.map((cpar) => cpar.status));
 

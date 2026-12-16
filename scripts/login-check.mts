@@ -101,7 +101,8 @@ async function main(): Promise<void> {
 
   if (!user) {
     const near = await db.user.findMany({
-      where: { email: { contains: email.split("@")[0].slice(0, 5), mode: "insensitive" } },
+      // Collation utf8mb4_unicode_ci sudah mengabaikan besar-kecil huruf.
+      where: { email: { contains: email.split("@")[0].slice(0, 5) } },
       select: { email: true },
       take: 3,
     });

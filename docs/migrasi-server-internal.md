@@ -12,7 +12,7 @@ disebut di tempat masing-masing.
 
 | # | Langkah | Siapa | Perkiraan | Hasil yang dapat diperiksa |
 |---|---------|-------|-----------|----------------------------|
-| 1 | Sediakan server dan perangkat lunak dasar | IT | 1 hari | `node -v`, `psql --version`, `chromium --version` menjawab |
+| 1 | Sediakan server dan perangkat lunak dasar | IT | 1 hari | `node -v`, `mysql --version`, `chromium --version` menjawab |
 | 2 | Pasang portal dan bangun sekali | IT | 2 jam | `http://IP:3000/login` terbuka |
 | 3 | Pindahkan basis data **dan** folder unggahan | IT | 1 jam | Jumlah klaim dan lampiran sama dengan asal |
 | 4 | Sambungkan SMTP perusahaan dan penjadwal pengingat | IT | 1 jam | Email uji sampai ke kotak sungguhan |
@@ -51,7 +51,7 @@ tetapi tetap aman dipakai.
 | `next start` — portal yang sedang melayani | ±290 MB |
 | `next build` — hanya saat memasang versi baru | ±1.700 MB |
 | Chromium headless untuk cetak PDF | ±300–500 MB |
-| PostgreSQL 16, konfigurasi bawaan | ±200 MB + shared_buffers |
+| MySQL 8.4, konfigurasi bawaan | ±400 MB + innodb_buffer_pool_size |
 
 Dengan 4 GB portal berjalan nyaman, tetapi `next build` harus dilakukan saat portal
 sepi — atau dibangun di mesin lain lalu hasilnya disalin. Dengan 8 GB build dapat
@@ -93,7 +93,7 @@ membuat chip tenggat salah dan pengingat terkirim di hari yang keliru.
 |---|---|---|
 | Node.js | 22 LTS | `package.json` mensyaratkan ≥ 20.11; Next 15.5 dan React 19 berjalan pada 20 maupun 22. Pilih 22 karena dukungannya paling panjang |
 | pnpm | 10 | Lockfile proyek adalah `pnpm-lock.yaml`. npm atau yarn akan menyelesaikan versi yang berbeda |
-| PostgreSQL | **16** (minimum 15) | Indeks unik `GeneratedDocument` memakai `NULLS NOT DISTINCT`, yang baru ada sejak PostgreSQL 15. Pilih 16 karena itu yang dipakai selama pengembangan dan pengujian |
+| MySQL | **8.4** (minimum 8.0) | Versi yang dipakai tim IT. Autentikasi bawaannya `caching_sha2_password`, dan `mysql_native_password` sudah dicabut dari 8.4 — jadi koneksi tanpa TLS butuh `allowPublicKeyRetrieval`. Pengembangan diuji pada 8.0.46; perbedaan 8.0→8.4 pada portal ini hanya di autentikasi itu |
 | Chromium | stabil terbaru | `puppeteer-core` tidak mengunduh peramban sendiri. Tanpa Chromium terpasang, seluruh pencetakan PDF gagal |
 | Git | apa saja | Mengambil dan memperbarui kode |
 
@@ -110,7 +110,7 @@ membuat chip tenggat salah dan pengingat terkirim di hari yang keliru.
 
 | | Alasan |
 |---|---|
-| Docker | `docker-compose.yml` hanya untuk pengembangan — PostgreSQL dan MailHog di laptop. Di server, PostgreSQL dipasang langsung |
+| Docker | `docker-compose.yml` hanya untuk pengembangan — MySQL dan MailHog di laptop. Di server, MySQL dipasang langsung |
 | Redis atau antrean pesan | Sesi memakai JWT (`src/lib/auth.config.ts`), jadi tidak ada state sesi yang perlu dibagi. Pengingat dipicu cron, bukan worker |
 | Object storage (S3/MinIO) | Penyimpanan lokal cukup. `STORAGE_DRIVER` sudah diabstraksi di `src/lib/storage.ts` bila nanti ingin dipindah, tanpa menyentuh satu pun server action |
 | Load balancer | Satu instance melayani seluruh departemen dengan nyaman pada beban ini |
@@ -145,7 +145,7 @@ sudo mkdir -p /var/lib/ncc-portal/uploads /var/log/ncc-portal
 sudo chown -R ncc:ncc /opt/ncc-portal /var/lib/ncc-portal /var/log/ncc-portal
 ```
 
-### 4.2 Node, pnpm, PostgreSQL, Chromium
+### 4.2 Node, pnpm, MySQL, Chromium
 
 ```bash
 # Node.js 22 LTS
@@ -156,8 +156,8 @@ sudo apt-get install -y nodejs
 sudo corepack enable
 sudo corepack prepare pnpm@10 --activate
 
-# PostgreSQL 16 dan Git
-sudo apt-get install -y postgresql-16 git
+# MySQL 8.4 dan Git
+sudo apt-get install -y mysql-server git
 ```
 
 **Chromium perlu perhatian khusus di Ubuntu 24.04.** Paket `chromium` di sana adalah
@@ -181,20 +181,31 @@ menyebutnya terang-terangan menghemat satu gangguan yang sulit ditebak nanti.
 
 ```bash
 # Pastikan semuanya menjawab
-node -v && pnpm -v && psql --version && google-chrome-stable --version
+node -v && pnpm -v && mysql --version && google-chrome-stable --version
 ```
 
 ### 4.3 Basis data
 
 ```bash
-sudo -u postgres psql <<'SQL'
-CREATE USER ncc WITH PASSWORD 'ganti-dengan-kata-sandi-kuat';
-CREATE DATABASE ncc_portal OWNER ncc;
+sudo mysql <<'SQL'
+CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'ncc'@'localhost' IDENTIFIED BY 'ganti-dengan-kata-sandi-kuat';
+GRANT ALL PRIVILEGES ON ncc_portal.* TO 'ncc'@'localhost';
+-- Akun anonim, bila ada, membajak akun bernama pada koneksi dari localhost: dalam
+-- pencocokan akun MySQL host yang lebih spesifik menang. Gejalanya "Access denied for
+-- user 'ncc'@'localhost'" meski servernya jelas menerima koneksi.
+DELETE FROM mysql.user WHERE User = '';
+FLUSH PRIVILEGES;
 SQL
 ```
 
-Basis data hanya diakses dari mesin yang sama, jadi biarkan PostgreSQL mendengarkan di
-`localhost` saja — jangan buka port 5432 ke jaringan.
+Collation `utf8mb4_unicode_ci` disebut eksplisit, bukan dibiarkan bawaan: itulah yang
+dipakai Prisma saat membuat tabel, dan basis data dengan collation berbeda akan membuat
+tabel buatan tangan berbeda aturan perbandingannya dari tabel buatan migrasi.
+
+Basis data hanya diakses dari mesin yang sama, jadi biarkan MySQL mendengarkan di
+`localhost` saja — jangan buka port 3306 ke jaringan. Itu sekaligus yang membuat
+`allowPublicKeyRetrieval` dapat diterima: kunci RSA server tidak pernah melintasi jaringan.
 
 ### 4.4 Kode dan dependensi
 
@@ -237,7 +248,7 @@ memastikan portal benar-benar melayani sebelum melanjutkan.
 
 | Variabel | Isi di server | Yang terjadi bila salah |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://ncc:SANDI@localhost:5432/ncc_portal?schema=public` | Portal tidak menyala |
+| `DATABASE_URL` | `mysql://ncc:SANDI@localhost:3306/ncc_portal?allowPublicKeyRetrieval=true` | Portal tidak menyala |
 | `AUTH_SECRET` | `openssl rand -base64 32` | **Login gagal seluruhnya.** Nilainya harus tetap sama selamanya: menggantinya mengeluarkan semua orang dari sesinya |
 | `AUTH_URL` | Kosongkan, kecuali di belakang reverse proxy dengan satu nama tetap — lalu isi `https://ncc.nifco.co.id` | Bila diisi keliru, login dari perangkat lain dilempar ke host itu dan gagal tanpa pesan |
 | `APP_URL` | `https://ncc.nifco.co.id` | Dipakai dua hal: tautan "Open in portal" di email, **dan Puppeteer saat mencetak PDF**. Portal membuka dirinya sendiri lewat alamat ini, jadi alamat itu harus dapat dihubungi dari dalam server. Bila tidak, pencetakan menggantung lalu gagal |
@@ -274,24 +285,23 @@ Di portal lama:
 #    (Termux: tutup sesi yang menjalankan `pnpm boot`)
 
 # 2. Cadangkan basis data
-pg_dump --format=custom --no-owner --no-acl \
-  "$DATABASE_URL" -f ncc_portal.dump
+mysqldump --single-transaction --routines --triggers \
+  -h localhost -u ncc -p ncc_portal > ncc_portal.sql
 
 # 3. Cadangkan folder unggahan
 tar -czf ncc-uploads.tar.gz -C ./storage uploads
 
 # 4. Catat angka pembanding
-psql "$DATABASE_URL" -At -F'|' -c \
-  'select (select count(*) from "Claim"), (select count(*) from "Cpar"),
-          (select count(*) from "Attachment"), (select count(*) from "User");'
+mysql -h localhost -u ncc -p -N -B ncc_portal -e \
+  'SELECT (SELECT COUNT(*) FROM `Claim`), (SELECT COUNT(*) FROM `Cpar`),
+          (SELECT COUNT(*) FROM `Attachment`), (SELECT COUNT(*) FROM `User`);'
 ```
 
 Di server baru:
 
 ```bash
 # 5. Pulihkan basis data
-pg_restore --no-owner --no-acl -d "postgresql://ncc:SANDI@localhost:5432/ncc_portal" \
-  ncc_portal.dump
+mysql -h localhost -u ncc -p ncc_portal < ncc_portal.sql
 
 # 6. Pulihkan folder unggahan ke STORAGE_ROOT
 sudo -u ncc tar -xzf ncc-uploads.tar.gz -C /var/lib/ncc-portal --strip-components=1
@@ -300,9 +310,9 @@ sudo -u ncc tar -xzf ncc-uploads.tar.gz -C /var/lib/ncc-portal --strip-component
 cd /opt/ncc-portal && node scripts/apply-migrations.mjs
 
 # 8. Bandingkan angkanya dengan langkah 4 — harus sama persis
-psql "$DATABASE_URL" -At -F'|' -c \
-  'select (select count(*) from "Claim"), (select count(*) from "Cpar"),
-          (select count(*) from "Attachment"), (select count(*) from "User");'
+mysql -h localhost -u ncc -p -N -B ncc_portal -e \
+  'SELECT (SELECT COUNT(*) FROM `Claim`), (SELECT COUNT(*) FROM `Cpar`),
+          (SELECT COUNT(*) FROM `Attachment`), (SELECT COUNT(*) FROM `User`);'
 ```
 
 ### Verifikasi lampiran
@@ -323,7 +333,7 @@ muncul galat berkas tidak ditemukan, `STORAGE_ROOT` menunjuk ke tempat yang sala
 ```ini
 [Unit]
 Description=NCC Portal — NIFCO Customer Claim
-After=network-online.target postgresql.service
+After=network-online.target mysql.service
 Wants=network-online.target
 
 [Service]
@@ -454,6 +464,22 @@ pnpm mail:test --dry                      # render saja, tidak mengirim
 `pnpm pdf:check` adalah pembuktian tercepat bahwa Chromium dan `APP_URL` sudah benar —
 bila yang ini lulus, uji nomor 5 dan 6 hampir pasti ikut lulus.
 
+Versi yang tidak menuntut id klaim dan tidak menuntut portal dinyalakan sendiri:
+
+```bash
+pnpm db:setup                             # sekali saja; menyiapkan basis data uji juga
+pnpm exec playwright test tests/e2e/pdf.spec.ts
+```
+
+Ia menyalakan server mode produksi pada port 3100 dengan basis data uji sendiri, mencari
+klaim yang sudah punya CPAR, mencetak tiga lembar, lalu memeriksa ukuran kertas dan jumlah
+halamannya. Dilewati dengan alasan tertulis bila Chromium tidak ada, sehingga aman
+dijalankan di mesin mana pun.
+
+Lembar pemantauan dan A3 tidak termasuk di situ karena menuntut CPAR yang sudah sampai
+tahap pemantauan; keduanya dilalui `pnpm test:e2e` yang menjalankan seluruh alur, dan oleh
+`pnpm pdf:check` di atas.
+
 ---
 
 ## 9. Cadangan
@@ -470,8 +496,8 @@ STAMP=$(date +%F)
 DEST=/var/backups/ncc-portal
 mkdir -p "$DEST"
 
-pg_dump --format=custom --no-owner --no-acl \
-  "postgresql://ncc:SANDI@localhost:5432/ncc_portal" \
+mysqldump --single-transaction --routines --triggers \
+  -h localhost -u ncc -pSANDI ncc_portal \
   -f "$DEST/db-$STAMP.dump"
 
 tar -czf "$DEST/uploads-$STAMP.tar.gz" -C /var/lib/ncc-portal uploads

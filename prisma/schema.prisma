@@ -1,5 +1,14 @@
 // NCC Portal — NIFCO Customer Claim
-// Skema ini mengikuti PLAN.md §1. Perubahan skema harus dibarengi pembaruan PLAN.md.
+// Skema ini sumber kebenaran tunggal bentuk data portal.
+//
+// Dulu baris ini berbunyi "mengikuti PLAN.md §1; perubahan skema harus dibarengi pembaruan
+// PLAN.md". Aturan itu dicabut karena tidak pernah dipatuhi dan tidak bisa dipatuhi: satu
+// bentuk data yang ditulis di dua tempat akan menyimpang, dan yang menyimpang ternyata
+// dokumennya. PLAN.md kini arsip.
+//
+// Perubahan skema yang membawa keputusan — sesuatu yang sulit dibalik, mengherankan tanpa
+// konteks, atau hasil pertukaran nyata — dicatat sebagai ADR di docs/adr/. Istilah baru
+// yang dipakai orang saat bicara dicatat di GLOSSARY.md.
 
 generator client {
   provider = "prisma-client"
@@ -7,7 +16,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 // ───────────────────────────── ENUMS ─────────────────────────────
@@ -167,6 +176,7 @@ enum NotificationType {
   CLAIM_REVISION_REQUEST
   NEW_CUSTOMER_CLAIM
   CPAR_REQUEST
+  CPAR_CANCELLED
   CLAIM_IGNORATION
   CPAR_DAILY_REMINDER
   CPAR_REVIEW_REQUEST
@@ -197,7 +207,7 @@ model Department {
   id       String  @id @default(cuid())
   code     String  @unique
   name     String
-  email    String?
+  email    String? @db.VarChar(254)
   isActive Boolean @default(true)
 
   users            User[]
@@ -226,7 +236,7 @@ model User {
   id           String      @id @default(cuid())
   employeeNo   String?     @unique
   name         String
-  email        String      @unique
+  email        String      @unique @db.VarChar(254)
   passwordHash String
   /// Dicetak di blok tanda tangan PDF (§9).
   jobTitle     String
@@ -235,20 +245,21 @@ model User {
   isActive     Boolean     @default(true)
   lastLoginAt  DateTime?
 
-  roles           UserRole[]
-  createdClaims   Claim[]             @relation("ClaimCreatedBy")
-  reviewedClaims  Claim[]             @relation("ClaimReviewedBy")
-  ignoredClaims   Claim[]             @relation("ClaimIgnoredBy")
-  verifications   Verification[]
-  userHeadCpars   Cpar[]              @relation("CparUserHeadVerifier")
-  auditLogs       AuditLog[]
-  attachments     Attachment[]
-  sections        CparSection[]
-  documentRequests CparInitialDocument[] @relation("InitialDocumentPic")
-  monitoringFills MonitoringPeriod[]  @relation("MonitoringFilledBy")
-  monitoringRows  MonitoringResult[]  @relation("MonitoringResultBy")
-  monitoringJudgements MonitoringCheck[] @relation("MonitoringCheckJudgedBy")
-  reports         ImprovementReport[] @relation("ReportSubmittedBy")
+  roles                UserRole[]
+  createdClaims        Claim[]               @relation("ClaimCreatedBy")
+  reviewedClaims       Claim[]               @relation("ClaimReviewedBy")
+  ignoredClaims        Claim[]               @relation("ClaimIgnoredBy")
+  verifications        Verification[]
+  userHeadCpars        Cpar[]                @relation("CparUserHeadVerifier")
+  cancelledCpars       Cpar[]                @relation("CparCancelledBy")
+  auditLogs            AuditLog[]
+  attachments          Attachment[]
+  sections             CparSection[]
+  documentRequests     CparInitialDocument[] @relation("InitialDocumentPic")
+  monitoringFills      MonitoringPeriod[]    @relation("MonitoringFilledBy")
+  monitoringRows       MonitoringResult[]    @relation("MonitoringResultBy")
+  monitoringJudgements MonitoringCheck[]     @relation("MonitoringCheckJudgedBy")
+  reports              ImprovementReport[]   @relation("ReportSubmittedBy")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -339,12 +350,15 @@ model Part {
 
 /// Grup penerima email broadcast ("seluruh user portal", dst) — §8, asumsi A-08.
 model RecipientGroup {
-  id          String     @id @default(cuid())
-  code        String     @unique
+  id          String  @id @default(cuid())
+  code        String  @unique
   name        String
-  roleCodes   RoleCode[]
-  extraEmails String[]
-  isActive    Boolean    @default(true)
+  /// Daftar RoleCode. Json, bukan scalar list: MySQL tidak mendukungnya.
+  /// Dibaca lewat `readEnumList` — lihat src/lib/json-lists.ts.
+  roleCodes   Json
+  /// Daftar alamat email tambahan. Dibaca lewat `readStringList`.
+  extraEmails Json
+  isActive    Boolean @default(true)
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -355,9 +369,9 @@ model RecipientGroup {
 model EmailTemplate {
   id               String           @id @default(cuid())
   type             NotificationType @unique
-  subject          String
-  heading          String
-  bodyIntro        String
+  subject          String           @db.VarChar(300)
+  heading          String           @db.VarChar(300)
+  bodyIntro        String           @db.Text
   ctaLabel         String           @default("Open in portal")
   recipientGroupId String?
   isActive         Boolean          @default(true)
@@ -409,7 +423,12 @@ model Claim {
 
   // B. Abnormal Description
   abnormalSource       String    @default("")
-  qualityProblem       String    @default("")
+  /// Tanpa `@default("")`, tidak seperti field teks klaim lainnya.
+  ///
+  /// MySQL melarang DEFAULT pada kolom TEXT, dan isian ini — uraian masalah mutu sampai
+  /// 4000 karakter — memang harus TEXT. Jadi nilai kosong untuk draft ditulis eksplisit
+  /// oleh pemanggilnya, bukan oleh basis data.
+  qualityProblem       String    @db.Text
   lotNo                String    @default("")
   kanbanNo             String    @default("")
   injectionDate        DateTime?
@@ -425,11 +444,11 @@ model Claim {
   reviewedBy    User?     @relation("ClaimReviewedBy", fields: [reviewedById], references: [id])
   reviewedAt    DateTime?
   /// Wajib saat Request revision.
-  reviewComment String?
+  reviewComment String?   @db.Text
   publishedAt   DateTime?
 
   // Jalur Ignore
-  ignorationReason String?
+  ignorationReason String?   @db.Text
   ignoredAt        DateTime?
   ignoredById      String?
   ignoredBy        User?     @relation("ClaimIgnoredBy", fields: [ignoredById], references: [id])
@@ -465,13 +484,13 @@ model ClaimPart {
   claimId        String
   claim          Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
   side           PartSide
-  photoCaption   String?
+  photoCaption   String?  @db.VarChar(300)
   partName       String   @default("")
   nidPartNo      String   @default("")
   qty            Decimal  @default(0) @db.Decimal(12, 2)
   qtyUnit        QtyUnit  @default(PCS)
-  dimensionItem  String?
-  appearanceItem String?
+  dimensionItem  String?  @db.VarChar(300)
+  appearanceItem String?  @db.VarChar(300)
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -533,6 +552,18 @@ model Cpar {
   sections      CparSection[]
   verifications Verification[]
 
+  /// Waktu pembatalan. Terpisah dari `deletedAt` dengan sengaja: `deletedAt` menyaring,
+  /// `cancelledAt` memberi makna. Nomor CPAR tidak pernah dipakai ulang, jadi pembatalan
+  /// meninggalkan lubang permanen pada urutan nomor — dan lubang itu butuh penjelasan di
+  /// layar, bukan baris yang hilang begitu saja. Lihat
+  /// docs/adr/0003-cpar-dibatalkan-tetap-terlihat.md.
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?     @relation("CparCancelledBy", fields: [cancelledById], references: [id])
+  /// Alasan wajib saat membatalkan. Tanpa ini lubang nomor urut tidak terjelaskan, dan
+  /// orang yang CPAR-nya dibatalkan tidak tahu apa yang harus diperbaiki.
+  cancelReason  String?   @db.Text
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
@@ -547,6 +578,7 @@ model Cpar {
   @@index([responsibleDeptId])
   @@index([userHeadVerifierId])
   @@index([dueDate])
+  @@index([cancelledAt])
 }
 
 model CparCftMember {
@@ -576,21 +608,21 @@ model CparInitialDocument {
 }
 
 model CparSection {
-  id         String         @id @default(cuid())
-  cparId     String
-  cpar       Cpar           @relation(fields: [cparId], references: [id], onDelete: Cascade)
-  key        CparSectionKey
-  content    String?
+  id           String         @id @default(cuid())
+  cparId       String
+  cpar         Cpar           @relation(fields: [cparId], references: [id], onDelete: Cascade)
+  key          CparSectionKey
+  content      String?        @db.Text
   /// Data terstruktur opsional (5-why, tabel 4M) tanpa migrasi baru.
-  data       Json?
-  isRequired Boolean        @default(true)
-  filledById String?
-  filledBy   User?          @relation(fields: [filledById], references: [id])
-  filledAt   DateTime?
+  data         Json?
+  isRequired   Boolean        @default(true)
+  filledById   String?
+  filledBy     User?          @relation(fields: [filledById], references: [id])
+  filledAt     DateTime?
   /// Dikunci saat submit final; dibuka kembali saat CPAR_REVISION.
-  lockedAt   DateTime?
+  lockedAt     DateTime?
   /// Ditandai verifier sebagai bagian yang perlu diperbaiki pada siklus terakhir.
-  revisionNote String?
+  revisionNote String?        @db.Text
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -601,9 +633,9 @@ model CparSection {
 }
 
 model Verification {
-  id     String @id @default(cuid())
+  id     String   @id @default(cuid())
   cparId String
-  cpar   Cpar   @relation(fields: [cparId], references: [id], onDelete: Cascade)
+  cpar   Cpar     @relation(fields: [cparId], references: [id], onDelete: Cascade)
   /// Kapasitas saat memverifikasi, bukan seluruh role yang dimiliki user.
   role   RoleCode
 
@@ -611,8 +643,9 @@ model Verification {
   verifier       User                 @relation(fields: [verifierId], references: [id])
   decision       VerificationDecision
   /// Wajib bila decision = REVISE.
-  comment        String?
-  targetSections CparSectionKey[]
+  comment        String?              @db.Text
+  /// Daftar CparSectionKey. Dibaca lewat `readEnumList`.
+  targetSections Json
   cycle          Int
   decidedAt      DateTime             @default(now())
 
@@ -646,7 +679,7 @@ model MonitoringPeriod {
   openedAt   DateTime?
   dueDate    DateTime
   status     MonitoringStatus @default(PENDING)
-  note       String?
+  note       String?          @db.Text
   filledById String?
   filledBy   User?            @relation("MonitoringFilledBy", fields: [filledById], references: [id])
   filledAt   DateTime?
@@ -712,7 +745,7 @@ model MonitoringCheck {
   /// Hasil pemantauan item ini pada periode ini.
   judgement  MonitoringJudgement @default(PENDING)
   /// Apa yang ditemukan — angkanya, kondisinya, atau alasan hasilnya begitu.
-  note       String?
+  note       String?             @db.Text
   judgedById String?
   judgedBy   User?               @relation("MonitoringCheckJudgedBy", fields: [judgedById], references: [id])
   judgedAt   DateTime?
@@ -748,7 +781,7 @@ model MonitoringResult {
   quantity   Int
   okCount    Int
   ngCount    Int
-  note       String?
+  note       String?  @db.Text
 
   recordedById String
   recordedBy   User   @relation("MonitoringResultBy", fields: [recordedById], references: [id])
@@ -772,8 +805,8 @@ model ImprovementReport {
   claim   Claim  @relation(fields: [claimId], references: [id], onDelete: Cascade)
   cycle   Int    @default(1)
 
-  summary       String
-  lessonLearned String?
+  summary       String   @db.Text
+  lessonLearned String?  @db.Text
   /// Blok A3: background, target, analysis, plan, result.
   a3Content     Json?
   submittedById String
@@ -796,12 +829,12 @@ model Attachment {
   id           String  @id @default(cuid())
   entityType   String
   entityId     String
-  originalName String
+  originalName String  @db.VarChar(255)
   mimeType     String
   size         Int
   /// Relatif terhadap STORAGE_ROOT.
-  path         String
-  caption      String?
+  path         String  @db.VarChar(500)
+  caption      String? @db.VarChar(300)
   /// Denormalisasi agar pengecekan izin tidak perlu join berantai.
   claimId      String?
   uploadedById String
@@ -818,21 +851,34 @@ model Attachment {
 
 /// Snapshot PDF (PLAN D6) — PDF lama tetap merefleksikan isi saat dicetak.
 model GeneratedDocument {
-  id      String       @id @default(cuid())
-  claimId String
-  claim   Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  id       String       @id @default(cuid())
+  claimId  String
+  claim    Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
   /// CPAR yang dokumennya, bila dokumen ini milik satu CPAR (lembar CPAR dan lembar
   /// monitoring). Kosong untuk dokumen tingkat klaim — Bad News dan Quick Information
   /// menggambarkan klaimnya, bukan salah satu CPAR-nya.
-  cparId  String?
-  cpar    Cpar?        @relation(fields: [cparId], references: [id], onDelete: Cascade)
-  kind    DocumentKind
-  version Int          @default(1)
-  cycle   Int          @default(1)
-  path    String
+  cparId   String?
+  cpar     Cpar?        @relation(fields: [cparId], references: [id], onDelete: Cascade)
+  /// `cparId` yang tidak pernah NULL, khusus untuk kunci unik di bawah.
+  ///
+  /// Dokumen tingkat klaim (Bad News, Quick Information) tidak punya CPAR, dan MySQL —
+  /// seperti Postgres — menganggap NULL berbeda satu sama lain pada indeks unik. Tanpa
+  /// kolom ini, dua Bad News versi 1 pada satu klaim akan lolos. Postgres menutupnya
+  /// dengan `NULLS NOT DISTINCT`; MySQL tidak punya padanannya.
+  ///
+  /// Dipelihara aplikasi lewat `documentCparKey()`, bukan generated column: Prisma tidak
+  /// dapat memodelkan generated column, sehingga `prisma migrate diff` akan mengusulkan
+  /// menghapusnya pada setiap migrasi berikutnya — jebakan pemeliharaan bagi tim yang
+  /// menerima portal ini. Wajib, tanpa default, supaya kompiler menemukan titik tulis
+  /// yang lupa mengisinya.
+  cparKey  String       @db.VarChar(30)
+  kind     DocumentKind
+  version  Int          @default(1)
+  cycle    Int          @default(1)
+  path     String       @db.VarChar(500)
   snapshot Json
   /// Watermark "DRAFT" bila dokumen dicetak sebelum disetujui.
-  isDraft  Boolean     @default(false)
+  isDraft  Boolean      @default(false)
 
   generatedById String?
   generatedAt   DateTime @default(now())
@@ -841,7 +887,7 @@ model GeneratedDocument {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  @@unique([claimId, cparId, kind, cycle, version])
+  @@unique([claimId, cparKey, kind, cycle, version])
   @@index([claimId])
   @@index([cparId])
 }
@@ -851,19 +897,21 @@ model Notification {
   claimId String?
   claim   Claim?  @relation(fields: [claimId], references: [id])
 
-  type         NotificationType
-  recipients   String[]
-  ccRecipients String[]
-  subject      String
+  type            NotificationType
+  /// Daftar alamat. Dibaca lewat `readStringList`.
+  recipients      Json
+  ccRecipients    Json
+  subject         String             @db.VarChar(300)
   /// Idempotensi reminder (§8): satu jenis maksimal 1× per hari per klaim.
-  dedupeKey    String             @unique
-  status       NotificationStatus @default(QUEUED)
-  attempts     Int                @default(0)
-  sentAt       DateTime?
-  errorMessage String?
+  dedupeKey       String             @unique @db.VarChar(255)
+  status          NotificationStatus @default(QUEUED)
+  attempts        Int                @default(0)
+  sentAt          DateTime?
+  errorMessage    String?            @db.Text
   /// Props untuk template React Email.
-  payload      Json?
-  attachmentPaths String[]
+  payload         Json?
+  /// Daftar path lampiran. Dibaca lewat `readStringList`.
+  attachmentPaths Json
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -875,21 +923,21 @@ model Notification {
 }
 
 model AuditLog {
-  id      String @id @default(cuid())
+  id      String  @id @default(cuid())
   actorId String?
-  actor   User?  @relation(fields: [actorId], references: [id])
+  actor   User?   @relation(fields: [actorId], references: [id])
 
-  entityType String
-  entityId   String
+  entityType  String
+  entityId    String
   /// Agar timeline halaman detail klaim cukup satu query.
-  claimId    String?
-  action     String
-  fromStatus ClaimStatus?
-  toStatus   ClaimStatus?
+  claimId     String?
+  action      String
+  fromStatus  ClaimStatus?
+  toStatus    ClaimStatus?
   payloadDiff Json?
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime     @default(now())
+  ipAddress   String?
+  userAgent   String?      @db.Text
+  createdAt   DateTime     @default(now())
 
   @@index([claimId, createdAt])
   @@index([entityType, entityId])
@@ -898,11 +946,11 @@ model AuditLog {
 
 /// Generator nomor aman race-condition — lihat lib/numbering.ts.
 model Counter {
-  id    String       @id @default(cuid())
-  scope CounterScope
+  id     String       @id @default(cuid())
+  scope  CounterScope
   /// CLAIM → "26-08" (per bulan); CPAR → "26" (per tahun).
   bucket String
-  value  Int         @default(0)
+  value  Int          @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

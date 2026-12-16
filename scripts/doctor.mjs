@@ -6,7 +6,7 @@ import { platform, totalmem } from "node:os";
 import path from "node:path";
 
 import "dotenv/config";
-import pg from "pg";
+import { connectDb, existingTables, startupHint } from "./lib/db.mjs";
 
 import { buildState } from "./lib/build-freshness.mjs";
 
@@ -14,7 +14,7 @@ import { buildState } from "./lib/build-freshness.mjs";
  * Memeriksa kesiapan lingkungan sebelum portal dipakai.
  *
  * Kegagalan pemasangan hampir selalu muncul sebagai satu gejala yang sama — tidak bisa
- * login — padahal sebabnya bisa .env yang belum diisi, PostgreSQL yang belum dinyalakan,
+ * login — padahal sebabnya bisa .env yang belum diisi, MySQL yang belum dinyalakan,
  * migrasi yang belum diterapkan, atau seed yang belum dijalankan. Daripada menebak satu
  * per satu, seluruhnya diperiksa sekaligus di sini.
  *
@@ -367,28 +367,32 @@ async function checkDatabase() {
 
   const url = new URL(process.env.DATABASE_URL);
   const host = url.hostname;
-  const port = Number(url.port || 5432);
+  const port = Number(url.port || 3306);
 
   if (!(await portOpen(host, port))) {
     fail(
       `tidak ada yang mendengarkan di ${host}:${port}`,
-      "nyalakan PostgreSQL — Termux: pg_ctl -D $PREFIX/var/lib/postgresql start · Docker: pnpm db:up",
+      startupHint().replace(/\n\s+/g, " · ").replace("Nyalakan MySQL lebih dulu: · ", "nyalakan MySQL — "),
     );
     return;
   }
 
   ok(`${host}:${port} menerima koneksi`);
 
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  let client;
 
   try {
-    await client.connect();
+    client = await connectDb(process.env.DATABASE_URL);
   } catch (error) {
+    /*
+     * `connectDb` sudah menyusun saran yang cocok dengan jenis kegagalannya — akun
+     * ditolak, basis data belum ada, kunci RSA, atau server mati. Pesannya diteruskan
+     * apa adanya supaya tidak ada dua sumber kebenaran yang lambat laun berbeda.
+     */
     const message = error instanceof Error ? error.message : String(error);
-    fail(
-      `koneksi ditolak: ${message}`,
-      "periksa pengguna, kata sandi, dan nama basis data pada DATABASE_URL",
-    );
+    const [ringkas, ...saran] = message.split("\n");
+
+    fail(ringkas, saran.join(" ").replace(/\s+/g, " ").trim() || "periksa DATABASE_URL");
     return;
   }
 
@@ -407,11 +411,7 @@ async function checkDatabase() {
 
 /** @returns {Promise<boolean>} true bila tabel inti sudah ada, sehingga isinya layak diperiksa. */
 async function checkSchema(client) {
-  const { rows } = await client.query(
-    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1)`,
-    [CORE_TABLES],
-  );
-  const present = new Set(rows.map((row) => row.tablename));
+  const present = new Set(await existingTables(client, CORE_TABLES));
   const missing = CORE_TABLES.filter((table) => !present.has(table));
 
   if (missing.length > 0) {
@@ -429,8 +429,8 @@ async function checkSchema(client) {
     .map((entry) => entry.name);
 
   const applied = await client
-    .query(`SELECT "migration_name" FROM "_prisma_migrations" WHERE "rolled_back_at" IS NULL`)
-    .then(({ rows: migrations }) => new Set(migrations.map((row) => row.migration_name)))
+    .query("SELECT `migration_name` AS name FROM `_prisma_migrations` WHERE `rolled_back_at` IS NULL")
+    .then((migrations) => new Set(migrations.map((row) => row.name)))
     .catch(() => null);
 
   if (applied === null) {
@@ -452,10 +452,11 @@ async function checkSchema(client) {
 }
 
 async function checkSeed(client) {
-  const { rows } = await client.query(
-    `SELECT count(*) FILTER (WHERE "isActive") AS active, count(*) AS total FROM "User"`,
+  // MySQL tidak punya `FILTER (WHERE …)`; SUM atas ekspresi boolean adalah padanannya.
+  const rows = await client.query(
+    "SELECT SUM(`isActive`) AS active, COUNT(*) AS total FROM `User`",
   );
-  const active = Number(rows[0].active);
+  const active = Number(rows[0].active ?? 0);
   const total = Number(rows[0].total);
 
   if (total === 0) {

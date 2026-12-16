@@ -14,6 +14,16 @@ import { claimFolder } from "@/lib/storage";
  * dokumen yang pernah dikirim ke pelanggan tidak boleh berubah diam-diam.
  */
 
+/**
+ * `GeneratedDocument.cparKey` dari `cparId` yang boleh kosong.
+ *
+ * Satu tempat, supaya ketiga titik tulis tidak masing-masing menebak bentuknya. Lihat
+ * komentar kolomnya di prisma/schema.prisma.
+ */
+export function documentCparKey(cparId: string | null | undefined): string {
+  return cparId ?? "";
+}
+
 export interface GeneratedDoc {
   readonly kind: DocumentKind;
   readonly path: string;
@@ -75,6 +85,8 @@ export async function generateDocument(
   await db.generatedDocument.create({
     data: {
       claimId,
+      // Dokumen tingkat klaim: tidak ada CPAR, jadi kuncinya string kosong.
+      cparKey: documentCparKey(null),
       kind,
       version,
       cycle: 1,
@@ -144,6 +156,7 @@ export async function generateCparDocument(
       data: {
         claimId,
         cparId,
+        cparKey: documentCparKey(cparId),
         kind: "CPAR",
         version,
         cycle: cpar.cycle,
@@ -234,6 +247,7 @@ async function generateCycleDocument(
     data: {
       claimId,
       cparId,
+      cparKey: documentCparKey(cparId),
       kind,
       version,
       cycle: cpar.cycle,

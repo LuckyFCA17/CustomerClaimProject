@@ -35,6 +35,7 @@ const purchasingStaff: Actor = { id: "u-pur", roles: ["USER_DEPT"], departmentId
 function claim(status: ClaimStatus, overrides: Partial<ClaimContext> = {}): ClaimContext {
   return {
     status,
+    gateStatus: status,
     createdById: qa.id,
     cpars: [],
     ...overrides,
@@ -537,6 +538,7 @@ describe("pesan penolakan", () => {
 describe("claim.discard", () => {
   const draft = (createdById: string) => ({
     status: "DRAFT" as const,
+    gateStatus: "DRAFT" as const,
     createdById,
     cpars: [],
   });
@@ -564,7 +566,7 @@ describe("claim.discard", () => {
     "VERIFIED_CLOSED",
     "IGNORED",
   ] as const)("menolak pembuangan pada status %s", (status) => {
-    expect(can({ ...qaStaff, roles: ["QA"] }, "claim.discard", { status, createdById: "u-qa", cpars: [] })).toBe(
+    expect(can({ ...qaStaff, roles: ["QA"] }, "claim.discard", { status, gateStatus: status, createdById: "u-qa", cpars: [] })).toBe(
       false,
     );
   });

@@ -41,7 +41,20 @@ export type RailStage = (typeof RAIL_STAGES)[number];
 
 export interface ClaimStatusMeta {
   /** Label Inggris, mengikuti istilah form aslinya (§10). */
+  /** Bahasa layar dan email — keduanya berbahasa Indonesia. */
   readonly label: string;
+  /**
+   * Bahasa lembar cetak dan Export Excel.
+   *
+   * Dipisah karena kelima lembar mengikuti form ISO yang berbahasa Inggris — "PROBLEM
+   * DESCRIPTION", "Customer approval", "Approved by" — dan lembar itu dikirim ke
+   * pelanggan serta dibaca auditor. Satu status berbahasa Indonesia di tengahnya akan
+   * menjadi satu-satunya kata yang tidak cocok. Export Excel menggantikan Log Book yang
+   * juga berkepala Inggris, jadi ia mengikuti lembar, bukan layar.
+   *
+   * Lihat docs/adr/0006-label-status-indonesia-di-layar-inggris-di-lembar.md.
+   */
+  readonly sheetLabel: string;
   readonly tone: StatusTone;
   /** Indeks tahap yang sedang aktif di status rail. */
   readonly stage: number;
@@ -56,75 +69,87 @@ export interface ClaimStatusMeta {
 export const CLAIM_STATUS_META: Record<ClaimStatus, ClaimStatusMeta> = {
   DRAFT: {
     label: "Draft",
+    sheetLabel: "Draft",
     tone: "draft",
     stage: 0,
     hint: "Klaim masih disusun QA dan belum dikirim ke QA Dept. Head.",
   },
   PENDING_QA_HEAD_REVIEW: {
-    label: "Pending QA Head review",
+    label: "Menunggu review QA Dept. Head",
+    sheetLabel: "Pending QA Head review",
     tone: "pending",
     stage: 1,
     hint: "Menunggu QA Dept. Head menyetujui atau meminta revisi.",
   },
   REVISION_REQUESTED: {
-    label: "Revision requested",
+    label: "Diminta revisi",
+    sheetLabel: "Revision requested",
     tone: "pending",
     stage: 1,
     reverted: true,
     hint: "QA Dept. Head meminta perbaikan. QA memperbaiki lalu mengirim ulang.",
   },
   PUBLISHED: {
-    label: "Published",
+    label: "Terbit",
+    sheetLabel: "Published",
     tone: "published",
     stage: 2,
     hint: "Klaim sudah disebarkan ke seluruh user portal. QA menentukan follow up atau ignore.",
   },
   IGNORED: {
-    label: "Ignored",
+    label: "Diabaikan",
+    sheetLabel: "Ignored",
     tone: "ignored",
     stage: 2,
     terminal: true,
     hint: "Klaim ditutup tanpa CPAR, disertai alasan dan evidence.",
   },
   CPAR_ISSUED: {
-    label: "CPAR issued",
+    label: "CPAR terbit, belum diisi",
+    sheetLabel: "CPAR issued",
     tone: "published",
     stage: 3,
     hint: "CPAR sudah terbit dan dikirim ke departemen penanggung jawab.",
   },
   CPAR_IN_PROGRESS: {
-    label: "CPAR in progress",
+    label: "CPAR sedang diisi",
+    sheetLabel: "CPAR in progress",
     tone: "published",
     stage: 3,
     hint: "Pengisian CPAR sedang berjalan lintas departemen.",
   },
   CPAR_UNDER_VERIFICATION: {
-    label: "CPAR under verification",
+    label: "CPAR menunggu verifikasi",
+    sheetLabel: "CPAR under verification",
     tone: "pending",
     stage: 4,
     hint: "Menunggu keputusan seluruh verifier pada siklus berjalan.",
   },
   CPAR_REVISION: {
-    label: "CPAR revision",
+    label: "CPAR diminta revisi",
+    sheetLabel: "CPAR revision",
     tone: "pending",
     stage: 3,
     reverted: true,
     hint: "Ada permintaan revisi. Siklus naik satu dan pengisian CPAR dibuka kembali.",
   },
   CPAR_APPROVED: {
-    label: "CPAR approved",
+    label: "CPAR disetujui",
+    sheetLabel: "CPAR approved",
     tone: "published",
     stage: 5,
     hint: "Seluruh verifier menyetujui. Monitoring CAPA siap dimulai.",
   },
   CAPA_MONITORING: {
-    label: "CAPA monitoring",
+    label: "Pemantauan CAPA",
+    sheetLabel: "CAPA monitoring",
     tone: "monitoring",
     stage: 5,
     hint: "Efektivitas countermeasure sedang dipantau per periode.",
   },
   VERIFIED_CLOSED: {
-    label: "Verified closed",
+    label: "Selesai, terverifikasi",
+    sheetLabel: "Verified closed",
     tone: "closed",
     stage: 6,
     terminal: true,

@@ -41,20 +41,58 @@ export const DOCUMENT_TITLE: Record<DocumentKind, string> = {
  * lingkungan serverless). Daftar cadangan di bawah menutup mesin pengembangan yang
  * sudah memiliki Chromium terpasang, supaya tidak perlu mengunduh salinan kedua.
  */
-function chromiumPath(): string {
+const CHROMIUM_CANDIDATES = [
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
+] as const;
+
+function findChromium(): string | null {
   const fromEnv = process.env.PUPPETEER_EXECUTABLE_PATH;
   if (fromEnv && existsSync(fromEnv)) return fromEnv;
 
-  const candidates = [
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/usr/bin/google-chrome",
-    "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
-  ];
+  return CHROMIUM_CANDIDATES.find((candidate) => existsSync(candidate)) ?? null;
+}
 
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
+/**
+ * Apakah portal dapat mencetak PDF, dan bila tidak, mengapa.
+ *
+ * Dipakai halaman untuk menjelaskan dokumen yang tidak muncul. Pencetakan berjalan di
+ * dalam `after()` — sesudah respons terkirim — sehingga server action tidak pernah tahu
+ * hasilnya dan tidak dapat melaporkannya. Tanpa pemeriksaan ini, kegagalan hanya ada di
+ * `console.error` server, dan yang dilihat pengguna adalah daftar dokumen kosong dengan
+ * keterangan bahwa PDF "dicetak otomatis" — kalimat yang justru paling menyesatkan tepat
+ * ketika pencetakannya sudah dicoba dan gagal.
+ *
+ * Hanya memeriksa keberadaan berkas; tidak menyalakan peramban.
+ *
+ * Keputusannya dipisah ke `describeAvailability` karena jalur gagalnya tidak dapat diuji
+ * di mesin yang kebetulan punya Chromium — dan mesin pengembang biasanya punya. Uji yang
+ * asersinya hanya berjalan di sebagian mesin bukan uji, melainkan hijau yang menipu.
+ */
+export function describeAvailability(chromium: string | null): {
+  readonly available: boolean;
+  readonly reason: string | null;
+} {
+  if (chromium) return { available: true, reason: null };
+
+  return {
+    available: false,
+    reason:
+      "Chromium tidak terpasang di server ini, jadi portal tidak dapat mencetak PDF sendiri. " +
+      "Lembar tetap dapat dicetak dari peramban lewat tombol Print.",
+  };
+}
+
+export function pdfAvailability(): { readonly available: boolean; readonly reason: string | null } {
+  return describeAvailability(findChromium());
+}
+
+function chromiumPath(): string {
+  const found = findChromium();
+  if (found) return found;
 
   throw new Error(
     "Chromium tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH ke berkas Chromium yang terpasang.",

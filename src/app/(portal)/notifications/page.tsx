@@ -5,6 +5,7 @@ import { CheckCircle2, Clock, TriangleAlert } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
+import { readStringList } from "@/lib/json-lists";
 import { formatDateTime } from "@/lib/format";
 import { verifyMailer } from "@/lib/mailer";
 import { can } from "@/lib/permissions";
@@ -102,12 +103,12 @@ export default async function NotificationsPage() {
                   <p className="text-sm text-muted-foreground">{notification.subject}</p>
 
                   <p className="text-xs text-muted-foreground">
-                    Kepada {notification.recipients.length} penerima
-                    {notification.ccRecipients.length > 0
-                      ? `, cc ${notification.ccRecipients.length}`
+                    Kepada {readStringList(notification.recipients).length} penerima
+                    {readStringList(notification.ccRecipients).length > 0
+                      ? `, cc ${readStringList(notification.ccRecipients).length}`
                       : ""}
-                    {notification.attachmentPaths.length > 0
-                      ? ` · ${notification.attachmentPaths.length} lampiran`
+                    {readStringList(notification.attachmentPaths).length > 0
+                      ? ` · ${readStringList(notification.attachmentPaths).length} lampiran`
                       : ""}
                     {notification.attempts > 1 ? ` · ${notification.attempts} percobaan` : ""}
                   </p>

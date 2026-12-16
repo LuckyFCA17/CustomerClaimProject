@@ -6,6 +6,7 @@ import { after } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { readRequestContext, writeAuditLog } from "@/lib/audit";
 import { assertTransition } from "@/lib/claim-state";
+import { CPAR_STAGE_CLAIM_STATUS } from "@/lib/cpar-stage";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -65,6 +66,7 @@ async function loadClaim(cparId: string) {
     select: {
       id: true,
       cycle: true,
+      status: true,
       responsibleDeptId: true,
       cftMembers: true,
       claim: { select: { id: true, claimNo: true, status: true, createdById: true } },
@@ -80,6 +82,10 @@ async function loadClaim(cparId: string) {
 function toContext(cpar: LoadedClaim): ClaimContext {
   return {
     status: cpar.claim.status,
+    // Gerbangnya tahap CPAR ini sendiri, bukan status klaim. Status klaim melaporkan
+    // CPAR yang paling tertinggal, dan menilai aksi atas satu CPAR dengan angka itu
+    // menolak pekerjaan yang sah. Lihat docs/adr/0001-gate-status-dari-tahap-cpar.md.
+    gateStatus: CPAR_STAGE_CLAIM_STATUS[cpar.status],
     createdById: cpar.claim.createdById,
     // Hanya CPAR yang sedang dipantau — lihat alasannya pada `toContext` di
     // `actions/cpar-filling.ts`: konteks yang memuat seluruh CPAR klaim akan
@@ -137,7 +143,7 @@ export async function startMonitoring(cparId: string, input: unknown): Promise<A
     const context = toContext(cpar);
 
     assertCan(actor, "monitoring.start", context);
-    assertTransition(claim.status, "CAPA_MONITORING", actor.roles);
+    assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CAPA_MONITORING", actor.roles);
 
     const parsed = startMonitoringSchema.safeParse(input);
     if (!parsed.success) {
@@ -698,7 +704,7 @@ export async function setEffectiveness(periodId: string, input: unknown): Promis
     const notEffective = result === "NOT_EFFECTIVE";
 
     if (notEffective) {
-      assertTransition(claim.status, "CPAR_REVISION", actor.roles);
+      assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "CPAR_REVISION", actor.roles);
     } else {
       // Effective ditahan selama masih ada item check tanpa bukti. Item itulah yang
       // ditetapkan sendiri sebagai ukuran efektivitas saat pemantauan dibuka;
@@ -812,7 +818,7 @@ export async function submitImprovementReport(
     const context = toContext(cpar);
 
     assertCan(actor, "monitoring.submitReport", context);
-    assertTransition(claim.status, "VERIFIED_CLOSED", actor.roles);
+    assertTransition(CPAR_STAGE_CLAIM_STATUS[cpar.status], "VERIFIED_CLOSED", actor.roles);
 
     const parsed = improvementReportSchema.safeParse(input);
     if (!parsed.success) {

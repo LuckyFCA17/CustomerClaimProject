@@ -22,7 +22,24 @@ export interface Actor {
 }
 
 export interface ClaimContext {
+  /**
+   * Status klaim yang sebenarnya. Dipakai pemeriksaan yang memang tentang klaimnya —
+   * `canViewClaim` menilai PUBLISHED dan IGNORED sebagai status yang terbuka bagi semua.
+   */
   readonly status: ClaimStatus;
+  /**
+   * Status yang dinilai matriks izin dan tabel transisi.
+   *
+   * Untuk aksi `claim.*` ia sama dengan `status`. Untuk aksi `cpar.*` dan `monitoring.*`
+   * ia berisi tahap CPAR yang sedang disentuh, dipetakan lewat `CPAR_STAGE_CLAIM_STATUS`.
+   *
+   * Dua nilai, karena sejak satu klaim dapat memiliki beberapa CPAR keduanya berbeda.
+   * `Claim.status` melaporkan CPAR yang paling tertinggal; menilai aksi atas **satu** CPAR
+   * dengan angka itu menolak pekerjaan yang sah — CPAR B yang masih ISSUED menahan klaim di
+   * CPAR_ISSUED, sehingga CPAR A yang sudah siap tidak dapat diverifikasi sama sekali.
+   * Namanya sengaja bukan `status`: ia memang bukan status klaim, dan tidak berpura-pura.
+   */
+  readonly gateStatus: ClaimStatus;
   readonly createdById: string;
   /**
    * Seluruh CPAR klaim ini — satu klaim dapat menerbitkan lebih dari satu.
@@ -74,6 +91,9 @@ export function toClaimContext(claim: {
 }): ClaimContext {
   return {
     status: claim.status,
+    // Konteks tingkat klaim: gerbangnya memang status klaim. Pembangun di
+    // actions/cpar-filling.ts dan actions/monitoring.ts menimpanya dengan tahap CPAR.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,
@@ -113,6 +133,7 @@ export const ACTIONS = [
   "cpar.submitFinal",
   "cpar.verify",
   "cpar.print",
+  "cpar.cancel",
   "monitoring.start",
   "monitoring.evidence.upload",
   "monitoring.setEffectiveness",
@@ -134,6 +155,20 @@ interface ActionRule {
    * `"ANY"` = status apa pun. `null` = aksi tidak terikat klaim (mis. master data).
    */
   readonly statuses: readonly ClaimStatus[] | "ANY" | null;
+  /**
+   * Penyempitan status per role, untuk aksi yang wewenangnya mengerut seiring tahap.
+   *
+   * Ada satu pemakainya: `cpar.cancel`. Membatalkan CPAR yang belum disentuh adalah
+   * koreksi administratif, dan QA staff yang menerbitkannya adalah orang yang paling
+   * cepat menyadari kekeliruannya. Begitu departemen mulai mengisi, pembatalan membuang
+   * pekerjaan orang lain, dan keputusan itu bukan milik orang yang membuat kekeliruannya.
+   *
+   * Tanpa bidang ini aturan tersebut akan pecah dua: satu bagian di matriks, satu lagi
+   * sebagai `if` di dalam server action — dan matriks berhenti jadi sumber kebenaran.
+   *
+   * Role yang tidak terdaftar di sini memakai `statuses` apa adanya.
+   */
+  readonly roleStatuses?: Partial<Record<RoleCode, readonly ClaimStatus[]>>;
 }
 
 const CPAR_PHASE_STATUSES = [
@@ -371,6 +406,29 @@ export const PERMISSION_MATRIX: Record<Action, ActionRule> = {
     statuses: ["CPAR_UNDER_VERIFICATION"],
   },
   "cpar.print": { roles: READ_ONLY_FOR_EVERYONE, statuses: CPAR_PRINTABLE_STATUSES },
+  /**
+   * Pembatalan CPAR. Bertingkat, dan garisnya di `UNDER_VERIFICATION`.
+   *
+   * Mulai tahap itu isi CPAR bukan lagi pekerjaan yang sedang berjalan melainkan
+   * pernyataan yang sudah ditandatangani: satu atau lebih dari empat kapasitas sudah
+   * memutuskan atasnya. Menghapusnya menghapus catatan bahwa keputusan itu pernah
+   * diambil, dan auditor yang bertanya "siapa menyetujui apa, kapan" tidak akan
+   * menemukan jejaknya.
+   *
+   * Jalurnya sudah ada untuk keadaan itu: REVISE. Siklus naik, section terbuka kembali,
+   * keputusan lama tersimpan sebagai riwayat.
+   *
+   * ADMIN tidak termasuk, sejalan dengan asumsi A-06: admin mengurus sistem, bukan
+   * memutuskan apakah pekerjaan satu departemen layak dibuang.
+   *
+   * Tabel wewenang lengkapnya beserta alasannya:
+   * docs/adr/0005-wewenang-pembatalan-cpar-bertingkat.md
+   */
+  "cpar.cancel": {
+    roles: { QA: "ALL", QA_HEAD: "ALL" },
+    statuses: ["CPAR_ISSUED", "CPAR_IN_PROGRESS", "CPAR_REVISION"],
+    roleStatuses: { QA: ["CPAR_ISSUED"] },
+  },
 
   "monitoring.start": {
     roles: { QA: "ALL", QA_HEAD: "ALL", ADMIN: "ALL" },
@@ -513,7 +571,7 @@ export function can(actor: Actor, action: Action, claim: ClaimContext | null = n
 
   if (rule.statuses !== null) {
     if (!claim) return false;
-    if (rule.statuses !== "ANY" && !rule.statuses.includes(claim.status)) return false;
+    if (rule.statuses !== "ANY" && !rule.statuses.includes(claim.gateStatus)) return false;
     if (!canViewClaim(actor, claim)) return false;
   }
 
@@ -534,7 +592,14 @@ export function can(actor: Actor, action: Action, claim: ClaimContext | null = n
 
   return actor.roles.some((role) => {
     const scope = rule.roles[role];
-    return scope !== undefined && satisfiesScope(scope, actor, claim);
+    if (scope === undefined) return false;
+
+    // Penyempitan per role dievaluasi atas gerbang yang sama dengan `statuses`, bukan
+    // atas status klaim: untuk aksi `cpar.*` gerbangnya tahap CPAR itu sendiri.
+    const narrowed = rule.roleStatuses?.[role];
+    if (narrowed !== undefined && (!claim || !narrowed.includes(claim.gateStatus))) return false;
+
+    return satisfiesScope(scope, actor, claim);
   });
 }
 
@@ -552,10 +617,10 @@ export function assertCan(actor: Actor, action: Action, claim: ClaimContext | nu
     claim &&
     rule.statuses !== null &&
     rule.statuses !== "ANY" &&
-    !rule.statuses.includes(claim.status)
+    !rule.statuses.includes(claim.gateStatus)
   ) {
     throw new ForbiddenError(
-      `Tindakan ini tidak tersedia saat klaim berstatus ${claim.status}. ` +
+      `Tindakan ini tidak tersedia saat klaim berstatus ${claim.gateStatus}. ` +
         "Halaman Anda mungkin sudah tidak mutakhir — muat ulang untuk melihat keadaan terkini.",
       action,
     );

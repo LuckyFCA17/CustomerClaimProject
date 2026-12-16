@@ -56,6 +56,8 @@ type ClaimWithContext = Claim & {
 function toContext(claim: ClaimWithContext): ClaimContext {
   return {
     status: claim.status,
+    // Konteks tingkat klaim: gerbangnya status klaim itu sendiri.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,
@@ -112,6 +114,9 @@ export async function createClaimDraft(): Promise<never> {
       data: {
         status: "DRAFT",
         createdById: actor.id,
+        // Kosong ditulis di sini, bukan sebagai default kolom: MySQL melarang DEFAULT
+        // pada kolom TEXT. Lihat komentar kolomnya di prisma/schema.prisma.
+        qualityProblem: "",
         parts: {
           create: [{ side: "STANDARD" }, { side: "ACTUAL" }],
         },
@@ -272,8 +277,8 @@ export async function amendClaim(claimId: string, input: unknown): Promise<Actio
       ok: true,
       message:
         changed.length === 1
-          ? "1 field diperbarui. Dokumen dicetak ulang."
-          : `${changed.length} field diperbarui. Dokumen dicetak ulang.`,
+          ? "1 field diperbarui. Dokumen sedang diterbitkan ulang."
+          : `${changed.length} field diperbarui. Dokumen sedang diterbitkan ulang.`,
     };
   } catch (error) {
     return failure(error);

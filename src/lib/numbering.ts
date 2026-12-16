@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { CounterScope } from "@/generated/prisma/enums";
 
 /**
@@ -6,10 +8,11 @@ import type { CounterScope } from "@/generated/prisma/enums";
  */
 export interface CounterClient {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
 }
 
 interface CounterRow {
-  value: number;
+  value: number | bigint;
 }
 
 function twoDigitYear(date: Date): string {
@@ -23,23 +26,57 @@ function twoDigitMonth(date: Date): string {
 /**
  * Menaikkan pencacah satu langkah dan mengembalikan nilai barunya.
  *
- * Satu statement `INSERT … ON CONFLICT DO UPDATE … RETURNING` bersifat atomik, jadi dua
- * permintaan bersamaan tidak akan pernah memperoleh nomor yang sama — tanpa perlu lock
- * eksplisit. Panggil di dalam transaksi yang sama dengan pembuatan record-nya, agar nomor
- * tidak "terbakar" ketika transaksi gagal.
+ * MySQL tidak punya `RETURNING`, jadi idiomnya dua pernyataan:
+ * `INSERT … ON DUPLICATE KEY UPDATE value = LAST_INSERT_ID(value + 1)` menaikkan nilainya
+ * secara atomik sekaligus menitipkannya ke `LAST_INSERT_ID`, lalu `SELECT LAST_INSERT_ID()`
+ * mengambilnya kembali.
+ *
+ * **Wajib dipanggil di dalam `$transaction`.** `LAST_INSERT_ID()` adalah nilai per
+ * koneksi, bukan per pernyataan: di luar transaksi, kedua pernyataan itu dapat mendarat di
+ * koneksi berbeda dari pool, dan yang terbaca adalah nomor milik permintaan orang lain —
+ * atau nol. Transaksi interaktif Prisma mengunci satu koneksi, sehingga keduanya pasti
+ * berpasangan. Ini juga yang membuat nomor tidak "terbakar" ketika transaksinya gagal.
+ *
+ * Pada Postgres dulu satu pernyataan `INSERT … ON CONFLICT … RETURNING` sudah cukup, dan
+ * syarat transaksi hanya soal nomor yang terbakar. Di MySQL syarat itu menjadi soal benar
+ * atau salahnya nomor, jadi pelanggarnya tidak lagi tak berakibat.
  */
 async function nextValue(client: CounterClient, scope: CounterScope, bucket: string): Promise<number> {
-  const rows = await client.$queryRaw<CounterRow[]>`
-    INSERT INTO "Counter" ("id", "scope", "bucket", "value", "createdAt", "updatedAt")
-    VALUES (gen_random_uuid()::text, ${scope}::"CounterScope", ${bucket}, 1, NOW(), NOW())
-    ON CONFLICT ("scope", "bucket")
-    DO UPDATE SET "value" = "Counter"."value" + 1, "updatedAt" = NOW()
-    RETURNING "value"
+  /*
+   * Id dibuat di sini, bukan oleh basis data. `@default(cuid())` hanya berlaku pada
+   * operasi Prisma, dan MySQL tidak punya padanan `gen_random_uuid()` yang dipakai versi
+   * Postgres-nya. Nilainya hanya terpakai pada baris yang benar-benar baru.
+   */
+  const id = randomUUID();
+
+  const affected = await client.$executeRaw`
+    INSERT INTO \`Counter\` (\`id\`, \`scope\`, \`bucket\`, \`value\`, \`createdAt\`, \`updatedAt\`)
+    VALUES (${id}, ${scope}, ${bucket}, 1, NOW(3), NOW(3))
+    ON DUPLICATE KEY UPDATE \`value\` = LAST_INSERT_ID(\`value\` + 1), \`updatedAt\` = NOW(3)
   `;
 
-  const value = rows[0]?.value;
+  /*
+   * Baris baru dibedakan dari jumlah baris terpengaruh, bukan dibaca dari
+   * `LAST_INSERT_ID()`.
+   *
+   * MySQL melaporkan 1 untuk INSERT biasa dan 2 untuk ON DUPLICATE KEY UPDATE yang
+   * benar-benar mengubah baris. Pembedaan itu diperlukan karena pada baris baru
+   * `LAST_INSERT_ID()` **tidak** diisi pernyataan di atas — `Counter.id` bukan kolom
+   * AUTO_INCREMENT, jadi yang terbaca adalah nilai yang tertinggal di koneksi itu, yaitu
+   * nol pada koneksi segar atau nomor bucket lain pada koneksi yang sudah terpakai.
+   * Membaca `LAST_INSERT_ID()` tanpa membedakan ini akan memberi nomor pertama tiap bucket
+   * sebuah nilai yang salah, dan salahnya tidak selalu terlihat.
+   */
+  if (affected === 1) return 1;
 
-  if (typeof value !== "number") {
+  const rows = await client.$queryRaw<CounterRow[]>`SELECT LAST_INSERT_ID() AS \`value\``;
+
+  const raw = rows[0]?.value;
+
+  // Driver mariadb dapat mengembalikan BIGINT UNSIGNED sebagai BigInt.
+  const value = typeof raw === "bigint" ? Number(raw) : raw;
+
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 1) {
     throw new Error(`Gagal menaikkan pencacah ${scope}/${bucket}.`);
   }
 

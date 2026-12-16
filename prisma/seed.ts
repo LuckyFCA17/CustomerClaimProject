@@ -2,6 +2,13 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 
 import { db } from "../src/lib/db";
+/*
+ * Penomoran dipanggil di dalam `$transaction`, bukan langsung pada `db`.
+ *
+ * Idiom MySQL untuk pencacah butuh dua pernyataan pada satu koneksi; transaksi interaktif
+ * Prisma yang menjaminnya. Di Postgres dulu satu pernyataan `RETURNING` sudah cukup,
+ * sehingga seed ini memanggilnya langsung tanpa akibat.
+ */
 import { nextClaimNo, nextCparNo } from "../src/lib/numbering";
 import type { RoleCode } from "../src/generated/prisma/enums";
 
@@ -398,7 +405,7 @@ async function seedSampleClaims() {
   });
 
   // ── Klaim 2: PENDING_QA_HEAD_REVIEW — menunggu keputusan QA Dept. Head ───
-  const pendingClaimNo = await nextClaimNo(db, daysAgo(3));
+  const pendingClaimNo = await db.$transaction((tx) => nextClaimNo(tx, daysAgo(3)));
   const pending = await db.claim.create({
     data: {
       claimNo: pendingClaimNo,
@@ -460,7 +467,7 @@ async function seedSampleClaims() {
   });
 
   // ── Klaim 3: CPAR_IN_PROGRESS — CPAR terbit, pengisian berjalan ──────────
-  const cparClaimNo = await nextClaimNo(db, daysAgo(20));
+  const cparClaimNo = await db.$transaction((tx) => nextClaimNo(tx, daysAgo(20)));
   const withCpar = await db.claim.create({
     data: {
       claimNo: cparClaimNo,
@@ -523,7 +530,7 @@ async function seedSampleClaims() {
     },
   });
 
-  const cparNo = await nextCparNo(db, daysAgo(20));
+  const cparNo = await db.$transaction((tx) => nextCparNo(tx, daysAgo(20)));
   const cpar = await db.cpar.create({
     data: {
       claimId: withCpar.id,
@@ -571,7 +578,7 @@ async function seedSampleClaims() {
    */
   const ppic = await db.department.findUniqueOrThrow({ where: { code: "PPIC" } });
 
-  const secondCparNo = await nextCparNo(db, daysAgo(3));
+  const secondCparNo = await db.$transaction((tx) => nextCparNo(tx, daysAgo(3)));
   await db.cpar.create({
     data: {
       claimId: withCpar.id,

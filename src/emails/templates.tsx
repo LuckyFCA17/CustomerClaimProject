@@ -431,11 +431,50 @@ function MonitoringFinished({ payload }: { payload: ClaimEmailPayload }) {
   );
 }
 
+function CparCancelled({ payload }: { payload: ClaimEmailPayload }) {
+  return (
+    <EmailShell
+      preview={`${payload.cparNo ?? payload.claimNo} dibatalkan`}
+      heading="CPAR dibatalkan"
+    >
+      <Paragraph>
+        {payload.actorName} ({payload.actorJobTitle}) membatalkan CPAR berikut.{" "}
+        <strong>Pengisiannya dihentikan</strong> dan tidak perlu dilanjutkan.
+      </Paragraph>
+
+      <SummaryTable
+        rows={[
+          ["CPAR No.", payload.cparNo ?? null],
+          ["Claim No.", payload.claimNo],
+          ["Penanggung jawab", payload.responsibleDept ?? null],
+          ["Part", `${payload.partName} · ${payload.internalPartNo}`],
+          ["Non-conformance detail", payload.ncDetail],
+        ]}
+      />
+
+      {/*
+        Alasan dikirim sebagai Note, bukan baris tabel. Ia wajib diisi dan ia satu-satunya
+        hal yang menjelaskan kenapa pekerjaan yang sudah berjalan dihentikan — orang yang
+        membacanya perlu menemukannya tanpa mencari.
+      */}
+      {payload.comment ? <Note>{payload.comment}</Note> : null}
+
+      <Paragraph>
+        Nomor CPAR di atas tidak dipakai ulang. Bila penanganan tetap dibutuhkan, CPAR baru
+        akan diterbitkan dengan nomor berikutnya.
+      </Paragraph>
+
+      <ActionButton href={payload.portalUrl} label="Open in portal" />
+    </EmailShell>
+  );
+}
+
 const SUBJECTS: Partial<Record<NotificationType, (payload: ClaimEmailPayload) => string>> = {
   CLAIM_REVIEW_REQUEST: (p) => `[NCC] Review request — ${p.claimNo} (${p.partName})`,
   CLAIM_REVISION_REQUEST: (p) => `[NCC] Revisi diminta — ${p.claimNo} (${p.partName})`,
   NEW_CUSTOMER_CLAIM: (p) => `[NCC] Klaim pelanggan baru — ${p.claimNo} (${p.partName})`,
   CPAR_REQUEST: (p) => `[NCC] CPAR request — ${p.cparNo ?? p.claimNo} (${p.partName})`,
+  CPAR_CANCELLED: (p) => `[NCC] CPAR dibatalkan — ${p.cparNo ?? p.claimNo} (${p.partName})`,
   CLAIM_IGNORATION: (p) => `[NCC] Klaim ditutup tanpa CPAR — ${p.claimNo} (${p.partName})`,
   CPAR_REVIEW_REQUEST: (p) =>
     `[NCC] Verifikasi CPAR — ${p.cparNo ?? p.claimNo} siklus ${p.cycle ?? 1} (${p.partName})`,
@@ -464,6 +503,7 @@ const TEMPLATES: Partial<
   CLAIM_REVISION_REQUEST: ClaimRevisionRequest,
   NEW_CUSTOMER_CLAIM: NewCustomerClaim,
   CPAR_REQUEST: CparRequest,
+  CPAR_CANCELLED: CparCancelled,
   CLAIM_IGNORATION: ClaimIgnoration,
   CPAR_REVIEW_REQUEST: CparReviewRequest,
   CPAR_REVISION_REQUEST: CparRevisionRequest,

@@ -45,7 +45,7 @@ export default async function MonitoringPrintPage({
         formTitle="CAPA Implementation Monitoring"
         formCode="FM-QA-04 Rev.00 · Monitoring"
         documentNo={cpar.cparNo}
-        status={`${statusMeta(claim.status).label} · siklus ${cpar.cycle}`}
+        status={`${statusMeta(claim.status).sheetLabel} · siklus ${cpar.cycle}`}
         printedAt={new Date()}
       />
 

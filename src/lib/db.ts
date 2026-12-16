@@ -1,6 +1,8 @@
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 
 import { PrismaClient } from "@/generated/prisma/client";
+import { RELATION_TARGETS } from "@/generated/soft-delete-relations";
+import { filterNestedSoftDeletes } from "@/lib/soft-delete";
 
 /**
  * Model yang memakai soft delete (PLAN D7). Klaim tidak pernah dihapus permanen —
@@ -60,6 +62,43 @@ const READ_OPERATIONS = new Set([
 
 type QueryArgs = { where?: Record<string, unknown> } & Record<string, unknown>;
 
+/**
+ * Menyiapkan argumen baca: relasi bertingkat disaring untuk **setiap** model, lalu
+ * `deletedAt: null` dipaksakan di tingkat atas hanya untuk model soft delete.
+ *
+ * Dipisahkan dari ekstensi agar bisa diuji tanpa basis data — tanpa ini, penyambungan
+ * ekstensi tidak tersentuh uji mana pun, dan justru di situ lubangnya pernah ada.
+ */
+export function prepareReadArgs(model: string | undefined, operation: string, args: object): object {
+  if (model === undefined || !READ_OPERATIONS.has(operation)) return args;
+
+  /*
+   * Relasi bertingkat disaring untuk setiap model, bukan hanya model soft delete:
+   * `userRole.findMany({ include: { user: true } })` berjalan pada UserRole yang bukan
+   * soft delete, tetapi memuat User yang soft delete.
+   *
+   * Ekstensi Prisma hanya memotong operasi tingkat atas; relasi di dalam include,
+   * select, dan where tidak pernah melewatinya. Lihat
+   * docs/adr/0002-penyaringan-include-bertingkat.md.
+   */
+  const nested = filterNestedSoftDeletes(model, args, {
+    relations: RELATION_TARGETS,
+    softDeleteModels: SOFT_DELETE_MODELS,
+  }) as QueryArgs;
+
+  if (!SOFT_DELETE_MODELS.has(model)) return nested;
+
+  /*
+   * Penyaring tingkat atas dipaksakan, sedangkan yang bertingkat menghormati
+   * `deletedAt` yang ditulis pemanggil. Bedanya disengaja: tidak ada jalur membaca
+   * baris terhapus pada model yang sedang ditanyakan langsung, sementara satu tempat
+   * memang perlu menampilkan relasi yang dibatalkan — kartu CPAR pada halaman klaim.
+   * Jalan keluarnya `deletedAt: undefined` pada where relasinya, yang bertipe sah dan
+   * terbaca sebagai pernyataan.
+   */
+  return { ...nested, where: { ...(nested.where ?? {}), deletedAt: null } };
+}
+
 function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
 
@@ -68,7 +107,13 @@ function createPrismaClient() {
   }
 
   const base = new PrismaClient({
-    adapter: new PrismaPg({ connectionString }),
+    /*
+     * Adapter MariaDB, bukan MySQL: Prisma tidak menerbitkan `@prisma/adapter-mysql`.
+     * Driver `mariadb` berbicara protokol MySQL dan menyertakan
+     * `caching-sha2-password-auth`, sehingga autentikasi bawaan MySQL 8 bekerja tanpa
+     * menurunkan plugin akun ke `mysql_native_password`.
+     */
+    adapter: new PrismaMariaDb(connectionString),
   });
 
   return base.$extends({
@@ -76,23 +121,17 @@ function createPrismaClient() {
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
-          if (!model || !SOFT_DELETE_MODELS.has(model)) {
-            return query(args);
-          }
-
-          // Baris yang sudah dihapus lunak tidak pernah ikut terbaca, termasuk lewat findUnique
-          // (Prisma mengizinkan filter non-unik selama kunci uniknya tetap ada).
-          if (READ_OPERATIONS.has(operation)) {
-            const typed = args as QueryArgs;
-            return query({
-              ...typed,
-              where: { ...(typed.where ?? {}), deletedAt: null },
-            } as typeof args);
+          if (model !== undefined && READ_OPERATIONS.has(operation)) {
+            return query(prepareReadArgs(model, operation, args as object) as typeof args);
           }
 
           // Penghapusan permanen ditutup di lapisan ini agar tidak ada jalur yang lolos
           // karena lupa memakai helper. Gunakan softDelete() di server action.
-          if (operation === "delete" || operation === "deleteMany") {
+          if (
+            model !== undefined &&
+            SOFT_DELETE_MODELS.has(model) &&
+            (operation === "delete" || operation === "deleteMany")
+          ) {
             throw new Error(
               `Hard delete tidak diizinkan pada model ${model}. Pakai soft delete (set deletedAt).`,
             );

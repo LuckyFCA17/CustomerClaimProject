@@ -33,6 +33,8 @@ export default async function EditClaimPage({ params }: { params: Promise<{ id: 
 
   const context = {
     status: claim.status,
+    // Halaman ini menilai claim.update dan claim.amend — keduanya berlingkup klaim.
+    gateStatus: claim.status,
     createdById: claim.createdById,
     cpars: claim.cpars.map((cpar) => ({
       id: cpar.id,
@@ -140,7 +142,7 @@ export default async function EditClaimPage({ params }: { params: Promise<{ id: 
           </h1>
           <p className="text-sm text-muted-foreground">
             {canAmend
-              ? "Klaim ini sudah terbit. Perubahan tercatat di audit log, langsung terbaca di CPAR, dan dokumennya dicetak ulang."
+              ? "Klaim ini sudah terbit. Perubahan tercatat di audit log, langsung terbaca di CPAR, dan dokumennya diterbitkan ulang."
               : "Bad News Information & Quick Information for Abnormal Part."}
           </p>
         </div>

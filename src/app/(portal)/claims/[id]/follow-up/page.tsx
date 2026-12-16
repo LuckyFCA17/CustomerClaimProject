@@ -38,7 +38,7 @@ export default async function FollowUpPage({ params }: { params: Promise<{ id: s
 
   // Hanya klaim yang sudah terbit punya jalur ini; yang lain dikembalikan ke detail
   // alih-alih diberi formulir yang pasti ditolak server.
-  if (!can(user, "claim.followUp", { status: claim.status, createdById: claim.createdById, cpars: [] })) {
+  if (!can(user, "claim.followUp", { status: claim.status, gateStatus: claim.status, createdById: claim.createdById, cpars: [] })) {
     redirect(`/claims/${id}`);
   }
 

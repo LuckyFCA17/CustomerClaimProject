@@ -39,6 +39,17 @@ export const CPAR_STAGE_CLAIM_STATUS: Record<CparStatus, ClaimStatus> = {
   CLOSED: "VERIFIED_CLOSED",
 };
 
+/**
+ * Status klaim yang berarti "sedang berada di fase CPAR".
+ *
+ * Diturunkan dari pemetaan di atas, bukan ditulis ulang: tiap nilai `CparStatus` punya
+ * satu status klaim, jadi himpunan ini persis bayangan pemetaannya. Menyalinnya dengan
+ * tangan berarti satu tahap CPAR baru akan menambah satu daftar yang lupa diperbarui.
+ */
+export const CPAR_PHASE_CLAIM_STATUSES: ReadonlySet<ClaimStatus> = new Set(
+  Object.values(CPAR_STAGE_CLAIM_STATUS),
+);
+
 /** Label yang dibaca orang pada daftar CPAR sebuah klaim. */
 export const CPAR_STAGE_LABEL: Record<CparStatus, string> = {
   ISSUED: "Terbit, belum diisi",

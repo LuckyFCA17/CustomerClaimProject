@@ -56,7 +56,9 @@ describe("kelengkapan template", () => {
   it("memberi label untuk setiap jenis notifikasi", () => {
     const types = Object.values(NotificationType);
 
-    expect(types).toHaveLength(15);
+    // Angkanya dipatok supaya jenis baru tidak lolos tanpa label dan template. Naik ke 16
+    // bersama CPAR_CANCELLED (Q12).
+    expect(types).toHaveLength(16);
     for (const type of types) {
       expect(NOTIFICATION_LABEL[type], type).toBeTruthy();
     }

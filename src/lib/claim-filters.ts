@@ -59,8 +59,13 @@ export const CLAIM_SORTS = {
   },
   // Enum status dideklarasikan menurut urutan alurnya, dan PostgreSQL mengurutkan enum
   // menurut urutan deklarasi — jadi ini benar-benar "dari draft sampai closed".
+  //
+  // Namanya "kronologis", bukan "urutan alur". Urutan di sini mengikuti waktu, sedangkan
+  // badge pada baris yang sama memakai peringkat "paling tertinggal" (CPAR_STAGE_ORDER),
+  // dan keduanya berbeda tepat pada pasangan REVISION/UNDER_VERIFICATION. Label lama
+  // terbaca sebagai "paling perlu dikerjakan" dan menjanjikan urutan yang bukan ini.
   "status-asc": {
-    label: "Status (urutan alur)",
+    label: "Status (kronologis)",
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
   },
 } as const satisfies Record<string, ClaimSort>;
@@ -146,7 +151,19 @@ export function claimFilterWhere(query: ClaimQuery): Prisma.ClaimWhereInput {
   const and: Prisma.ClaimWhereInput[] = [];
 
   if (query.q) {
-    const contains = { contains: query.q, mode: "insensitive" } as const;
+    /*
+     * Tanpa `mode: "insensitive"`, yang hanya ada pada provider Postgres.
+     *
+     * Perilakunya tidak berubah: collation tabelnya `utf8mb4_unicode_ci` — yang dipakai Prisma
+     * saat membuat tabel MySQL — dan "ci" berarti case-insensitive, sehingga LIKE sudah
+     * mengabaikan besar-kecil huruf. Yang hilang hanya argumen yang tidak dikenal.
+     *
+     * Dulu `mode` di sini lolos kompiler meski salah provider: pemeriksaan properti
+     * berlebih hanya berlaku pada object literal yang ditulis langsung di tempatnya,
+     * bukan pada variabel seperti ini. Jadi kesalahannya baru akan muncul saat Prisma
+     * menolaknya waktu dijalankan.
+     */
+    const contains = { contains: query.q } as const;
 
     and.push({
       OR: [
