@@ -234,8 +234,10 @@ yang belum hafal basis kodenya.
 ditanggung driver, kecuali satu: autentikasi `caching_sha2_password` hanya ada di MySQL,
 jadi ia tidak pernah teruji di laptop. Lihat ADR 0004.
 
-**Cetak PDF tidak jalan di Android.** Chromium headless tidak tersedia di sana. Di server
-Linux ia berjalan; `pnpm pdf:check` adalah pembuktiannya.
+**Cetak PDF jalan di Android, tetapi Chromium-nya dipasang sendiri.** Paketnya ada di repo
+x11 Termux, dan binernya bernama `chromium-browser` — itu sebabnya `command -v chromium`
+tidak menemukan apa pun walau paketnya terpasang penuh. `pnpm pdf:check` adalah
+pembuktiannya, di ponsel maupun di server.
 
 **Satu orang menulis sebagian besar portal ini bersama asisten AI.** Komentar di kode
 karena itu lebih padat daripada lazimnya — banyak di antaranya menjelaskan *kenapa*, bukan

@@ -122,7 +122,7 @@ di <http://localhost:1080>, termasuk dari ponsel di jaringan yang sama.
 <details>
 <summary>Menjalankan di Android lewat Termux</summary>
 
-Portal berjalan di Termux, tetapi **tiga komponen butuh binary native yang tidak tersedia di
+Portal berjalan di Termux, tetapi **dua komponen butuh binary native yang tidak tersedia di
 Android**, jadi ada bagian yang tidak berfungsi. Ketahui ini dulu sebelum memasang:
 
 | Komponen | Di Termux | Sebabnya |
@@ -132,16 +132,20 @@ Android**, jadi ada bagian yang tidak berfungsi. Ketahui ini dulu sebelum memasa
 | Penangkap SMTP + template email | **jalan** | JavaScript murni |
 | `prisma migrate` | **tidak** | schema-engine hanya ada untuk Linux glibc → pakai `pnpm db:apply-sql` |
 | Kompresi foto (`sharp`) | **opsional** | prebuilt-nya glibc; tanpa sharp foto tersimpan tanpa kompresi |
-| **Cetak PDF (Puppeteer)** | **tidak** | Chromium headless tidak tersedia di Android tanpa proot/X11 |
+| Cetak PDF (Puppeteer) | **jalan** | perlu `pkg install x11-repo && pkg install chromium`; binernya bernama `chromium-browser`, bukan `chromium` |
 
-Artinya: pencatatan klaim, review, CPAR, RBAC, dan email berfungsi penuh; **Bad News Information
-dan Quick Information tidak akan tercetak**. Portal sudah menangani itu dengan baik — kegagalan
-pencetakan dicatat di log dan tidak membatalkan perpindahan status klaim.
+Artinya: pencatatan klaim, review, CPAR, RBAC, email, dan pencetakan PDF berfungsi penuh di
+ponsel. Yang hilang hanyalah `prisma migrate` — digantikan `pnpm db:apply-sql` — dan kompresi
+foto. Bila Chromium sengaja tidak dipasang, pencetakan gagal tanpa membatalkan perpindahan
+status klaim, dan halaman klaim menyebutkan alasannya.
 
 ```bash
 # 1. Paket dasar
 pkg update && pkg upgrade
 pkg install nodejs-lts mariadb git
+#    Chromium hanya dibutuhkan untuk cetak PDF, dan besar (±400 MB). Lewati bila tidak perlu;
+#    portal tetap jalan dan menyebutkan alasan PDF-nya tidak terbit.
+pkg install x11-repo -y && pkg install chromium -y
 npm install -g pnpm
 
 # 2. Nyalakan MariaDB (Termux tidak punya root, jadi datadir ada di $PREFIX)
@@ -763,7 +767,8 @@ pnpm pdf:check --claim <claimId>              # ukuran kertas + jumlah halaman k
 pnpm pdf:check --claim <claimId> --out ./pdf  # sekalian simpan berkasnya
 ```
 
-Perlu Chromium; di Termux tidak ada, jadi perintah ini hanya jalan di mesin yang punya.
+Perlu Chromium. Di Termux ia tersedia lewat `pkg install x11-repo && pkg install chromium`,
+dan portal menemukannya sendiri — tidak perlu mengisi `PUPPETEER_EXECUTABLE_PATH`.
 
 Lembar Bad News meniru formulir terkendali NID apa adanya: urutan baris Section A, pembagian
 Section B standard–actual, pita peringatan berbahasa Indonesia yang sudah tercetak di sana, sampai
@@ -992,8 +997,8 @@ satu kata yang disunting — dan kolom tanggal akan ternormalkan jamnya tanpa ad
 Tombol **Print Bad News Information** dan **Print Quick Information** di halaman klaim,
 **Print CPAR** di halaman CPAR, serta **Print CAPA Monitoring** di halaman monitoring, menautkan
 ke halaman cetaknya (`/print/<doc>/<id>?autoprint=1`), bukan memanggil pembuat PDF di server.
-Halaman itu dirender peramban yang sedang dipakai, jadi tidak perlu Chromium di server — di
-Termux tidak ada — dan hasilnya keluar seketika. `authorizePrint` menerima sesi pengguna,
+Halaman itu dirender peramban yang sedang dipakai, jadi tidak perlu Chromium di server — yang
+menolong justru ketika Chromium sengaja tidak dipasang — dan hasilnya keluar seketika. `authorizePrint` menerima sesi pengguna,
 sehingga tautannya tidak memerlukan token. Draft tidak ditawari: isinya baru lengkap setelah
 submit. Tombol Print CPAR mengikuti izin `cpar.print`, jadi ia baru muncul sejak CPAR terbit;
 selama belum disetujui seluruh verifier lembarnya keluar berwatermark DRAFT — itu ditentukan

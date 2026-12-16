@@ -40,12 +40,18 @@ export const DOCUMENT_TITLE: Record<DocumentKind, string> = {
  * Di produksi diarahkan lewat PUPPETEER_EXECUTABLE_PATH (atau @sparticuz/chromium pada
  * lingkungan serverless). Daftar cadangan di bawah menutup mesin pengembangan yang
  * sudah memiliki Chromium terpasang, supaya tidak perlu mengunduh salinan kedua.
+ *
+ * Jalur Termux ikut di daftar karena di sana namanya berbeda: paket `chromium` memasang
+ * binernya sebagai `chromium-browser`, sehingga `command -v chromium` tidak menemukan apa
+ * pun walau `dpkg -l` menyatakan paketnya terpasang penuh. Tanpa baris itu, pemasangan di
+ * ponsel yang sudah punya Chromium tetap dilaporkan tidak dapat mencetak.
  */
 const CHROMIUM_CANDIDATES = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
   "/usr/bin/google-chrome",
   "/usr/bin/google-chrome-stable",
+  "/data/data/com.termux/files/usr/bin/chromium-browser",
   "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
 ] as const;
 
