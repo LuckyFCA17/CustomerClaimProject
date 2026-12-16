@@ -109,7 +109,7 @@ export async function generateDocument(
  * boleh tertukar dengan yang sudah sah.
  *
  * Mengembalikan null bila pencetakan gagal: CPAR sudah disetujui dan statusnya tidak
- * boleh dibatalkan hanya karena Chromium tidak tersedia, seperti di Termux.
+ * boleh dibatalkan hanya karena Chromium belum terpasang di mesin yang menjalankannya.
  */
 export async function generateCparDocument(
   cparId: string,

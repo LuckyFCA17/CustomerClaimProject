@@ -262,8 +262,8 @@ export async function amendClaim(claimId: string, input: unknown): Promise<Actio
     });
 
     // Dokumen dicetak ulang sesudah respons terkirim. Di lingkungan tanpa Chromium —
-    // Termux, misalnya — pencetakan gagal dan hanya tercatat di log; klaimnya sendiri
-    // sudah tersimpan di dalam transaksi di atas.
+    // server yang belum memasangnya — pencetakan gagal dan hanya tercatat di log;
+    // klaimnya sendiri sudah tersimpan di dalam transaksi di atas.
     after(async () => {
       await regenerateClaimDocuments(claimId, actor.id);
     });

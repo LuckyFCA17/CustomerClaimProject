@@ -292,7 +292,8 @@ export default async function MonitoringPage({ params }: { params: Promise<{ id:
             {/*
               Menautkan ke halaman cetaknya, bukan memanggil pembuat PDF di server:
               halaman itu dirender peramban yang sedang dipakai, jadi tidak perlu
-              Chromium — di Termux tidak ada — dan hasilnya keluar seketika. Selama
+              Chromium di server — yang menolong ketika ia belum dipasang — dan hasilnya
+              keluar seketika. Selama
               klaimnya belum ditutup, lembarnya keluar berwatermark DRAFT, dan itu
               ditentukan halaman cetaknya sendiri, bukan tombol ini.
             */}

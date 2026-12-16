@@ -24,8 +24,8 @@ import { EXPECTED_PAPER, checkPdfShape } from "@/lib/pdf-shape";
  *    galat supaya alur klaim tidak ikut batal, sehingga PDF yang rusak hanya muncul
  *    sebagai daftar Documents yang kosong.
  *
- * Perlu Chromium dan portal yang sedang berjalan di APP_URL. Di Termux tidak ada
- * Chromium, jadi skrip ini memang hanya dapat dijalankan di mesin yang punya.
+ * Perlu Chromium dan portal yang sedang berjalan di APP_URL. Di Termux keduanya bisa:
+ * Chromium dipasang lewat repo x11 dan binernya bernama `chromium-browser`.
  */
 
 function arg(name: string): string | undefined {
