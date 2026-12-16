@@ -554,6 +554,7 @@ Dua pesan yang tampak menakutkan padahal bukan kegagalan:
 
 | Pesan | Artinya |
 |---|---|
+| `Can't start server: Bind on TCP/IP port … Address already in use` di `$PREFIX/var/lib/mysql/*.err` | Server **lama** masih memegang port 3306, dan tiap `mariadbd-safe` sesudahnya gugur diam-diam. Gejalanya menyesatkan: portal tetap tersambung — ke server lama itu — tetapi `CREATE DATABASE` gagal dengan `errno 2`, karena datadir-nya sudah dibangun ulang di bawahnya. Matikan menurut PID (`pgrep -a mariadbd`, `kill -9 <PID>`), pastikan `pgrep` kosong, baru nyalakan lagi |
 | `ERROR 2002 … Can't connect to local server through socket … (2)` | Perintah `mysql`/`mariadb` mencari **socket lokal** yang tidak ada, padahal servernya jalan dan melayani TCP. Tambahkan `--protocol=TCP -h 127.0.0.1 -P 3306` pada perintahnya. Yang gagal hanya klien baris perintah; portal memakai TCP dan tidak terpengaruh |
 | `Another MariaDB daemon already running` · `mysqld_safe … already exists` | MariaDB **sudah** jalan. Pastikan dengan `mysqladmin -u $(whoami) ping`, lalu lanjutkan |
 | `Starting mariadbd daemon … ended` segera setelah pesan di atas | Yang gagal adalah menyalakan server **kedua**, bukan yang pertama |

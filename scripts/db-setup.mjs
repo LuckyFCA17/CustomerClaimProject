@@ -98,12 +98,22 @@ function adminCandidates(portalPassword) {
 function setupRemedy(error) {
   if (error?.errno === 1006 && /errno: 2\b/.test(String(error.message))) {
     return (
-      "Server berjalan di atas datadir yang tidak dapat ditulisi — lazimnya proses lama\n" +
-      "      yang datadir-nya sudah dihapus atau dibuat ulang. Nyalakan ulang servernya:\n" +
-      "        pkill -f mariadbd && sleep 3\n" +
-      "        ls -ld $PREFIX/var/lib/mysql      # harus ada\n" +
-      "        mysql_install_db                  # aman: menolak bila sudah terinisialisasi\n" +
-      "        mariadbd-safe -u $(whoami) > /dev/null 2>&1 &\n" +
+      "Yang melayani Anda kemungkinan besar **server lama** yang masih memegang port,\n" +
+      "      bukan server yang baru Anda nyalakan. Begitu datadir-nya dibangun ulang\n" +
+      "      `mysql_install_db`, server lama itu berjalan di atas berkas yang sudah tidak\n" +
+      "      ada lagi: ia masih menerima koneksi dan masih menerima kata sandi, tetapi\n" +
+      "      tidak dapat membuat apa pun yang baru.\n" +
+      "\n" +
+      "      Cirinya ada di log, dan inilah yang perlu dipastikan lebih dulu:\n" +
+      "        tail -25 $PREFIX/var/lib/mysql/*.err | grep -i 'already in use'\n" +
+      "      Bila baris itu ada, tiap percobaan menyalakan server memang gugur diam-diam.\n" +
+      "\n" +
+      "      Matikan menurut PID, lalu pastikan benar-benar mati:\n" +
+      "        pgrep -a mariadbd                      # catat PID-nya\n" +
+      "        kill -9 <PID> && sleep 3\n" +
+      "        pgrep -a mariadbd || echo BERSIH       # harus BERSIH\n" +
+      "        mariadbd-safe -u $(whoami) > /dev/null 2>&1 & sleep 8\n" +
+      "        pgrep -a mariadbd                      # PID harus BERBEDA dari tadi\n" +
       "      Lalu ulangi: pnpm db:setup"
     );
   }
