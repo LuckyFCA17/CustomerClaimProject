@@ -19,6 +19,10 @@ dari input sampai `Verified Closed`.
 > (alasan di balik keputusan yang sulit dibalik), dan [`ASSUMPTIONS.md`](./ASSUMPTIONS.md)
 > (aturan bisnis yang diasumsikan). [`PLAN.md`](./PLAN.md) adalah **arsip** rencana awal —
 > isinya sudah tidak cocok dengan kode dan tidak diperbarui lagi.
+>
+> **Baru menerima portal ini?** Mulai dari
+> [`docs/onboarding-tim-it.md`](./docs/onboarding-tim-it.md) — peta dari CodeIgniter 3,
+> tiga aturan yang tidak boleh dilanggar, dan lima latihan berurutan.
 
 ## Empat proses inti
 
