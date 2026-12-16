@@ -767,8 +767,14 @@ pnpm pdf:check --claim <claimId>              # ukuran kertas + jumlah halaman k
 pnpm pdf:check --claim <claimId> --out ./pdf  # sekalian simpan berkasnya
 ```
 
-Perlu Chromium. Di Termux ia tersedia lewat `pkg install x11-repo && pkg install chromium`,
-dan portal menemukannya sendiri — tidak perlu mengisi `PUPPETEER_EXECUTABLE_PATH`.
+Perlu dua hal sekaligus: Chromium, dan **portal yang sedang berjalan** di `APP_URL`. Skrip
+ini mengunjungi halaman cetaknya lewat HTTP, jadi `pnpm boot` harus hidup di sesi lain. Bila
+lupa, gejalanya menyesatkan: kelima dokumen gagal dengan `ERR_CONNECTION_REFUSED`, seolah
+Chromium-nya yang bermasalah padahal ia justru berhasil dinyalakan.
+
+Di Termux keduanya tersedia. Chromium dipasang lewat `pkg install x11-repo && pkg install
+chromium` dan portal menemukannya sendiri — `PUPPETEER_EXECUTABLE_PATH` tidak perlu diisi.
+Kelima dokumen sudah terbukti lolos di ponsel, bukan hanya di server Linux.
 
 Lembar Bad News meniru formulir terkendali NID apa adanya: urutan baris Section A, pembagian
 Section B standard–actual, pita peringatan berbahasa Indonesia yang sudah tercetak di sana, sampai
