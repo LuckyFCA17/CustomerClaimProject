@@ -45,6 +45,21 @@ export async function connectDb(connectionString, { multipleStatements = false }
 const CLIENT = "mariadb --protocol=TCP -h 127.0.0.1 -P 3306 -u root";
 
 /**
+ * Langkah yang disarankan untuk seluruh kegagalan basis data yang dapat diperbaiki.
+ *
+ * `pnpm db:setup` didahulukan, bukan perintah SQL mentah, karena ia mengerjakan hal yang
+ * sama **lalu membuktikannya**: ia menyambung ulang memakai DATABASE_URL yang sama persis
+ * dengan yang dipakai portal. Menempel SQL dengan tangan sudah terbukti rapuh — socket
+ * yang tidak ada membuat perintahnya berhenti sebelum menyentuh server, dan keluarannya
+ * tidak menyerupai kegagalan.
+ */
+const SETUP =
+  "  Jalankan:\n" +
+  "    pnpm db:setup        # buat basis data dan akunnya, lalu buktikan portal bisa masuk\n" +
+  "    pnpm db:apply-sql    # bangun tabel\n" +
+  "    pnpm db:seed         # isi data awal";
+
+/**
  * Saran yang cocok dengan kegagalannya, bukan satu saran untuk semua.
  *
  * Dulu setiap kegagalan koneksi dijawab "nyalakan MySQL lebih dulu". Pada kegagalan
@@ -61,7 +76,8 @@ function remedy(error) {
       "  Server berjalan, tetapi akunnya ditolak. Penyebab tersering di Termux: akun\n" +
       "  anonim ''@'localhost' yang dibuat mariadb-install-db membajak 'ncc'@'%',\n" +
       "  karena host yang lebih spesifik menang dalam pencocokan akun MySQL.\n" +
-      "  Obatnya membuat akunnya secara eksplisit untuk localhost:\n" +
+      `${SETUP}\n` +
+      "  Manual, bila penyiapannya tidak dapat dipakai:\n" +
       `    ${CLIENT} -e "CREATE USER IF NOT EXISTS 'ncc'@'localhost' IDENTIFIED BY 'ncc';"\n` +
       `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"`
     );
@@ -78,21 +94,14 @@ function remedy(error) {
   if (code === 1044) {
     return (
       "  Akunnya diterima, tetapi tidak berhak atas basis data itu — atau basis datanya\n" +
-      "  memang belum ada. Buat dan beri haknya sekaligus:\n" +
-      `    ${CLIENT} -e "CREATE DATABASE IF NOT EXISTS ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"\n` +
-      `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"\n` +
-      "  Lalu bangun skemanya: pnpm db:apply-sql && pnpm db:seed"
+      "  memang belum ada.\n" +
+      `${SETUP}`
     );
   }
 
   // 1049 ER_BAD_DB_ERROR
   if (code === 1049) {
-    return (
-      "  Server berjalan dan akunnya diterima, tetapi basis datanya belum ada:\n" +
-      `    ${CLIENT} -e "CREATE DATABASE ncc_portal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"\n` +
-      `    ${CLIENT} -e "GRANT ALL ON ncc_portal.* TO 'ncc'@'localhost'; FLUSH PRIVILEGES;"\n` +
-      "  Lalu bangun skemanya: pnpm db:apply-sql && pnpm db:seed"
-    );
+    return `  Server berjalan dan akunnya diterima, tetapi basis datanya belum ada.\n${SETUP}`;
   }
 
   if (String(error && error.message).includes("RSA")) {
