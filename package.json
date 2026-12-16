@@ -20,7 +20,7 @@
     "db:down": "docker compose down",
     "db:setup": "node scripts/db-setup.mjs",
     "db:migrate": "prisma migrate dev && node scripts/generate-soft-delete-relations.mjs",
-    "db:seed": "prisma db seed",
+    "db:seed": "node scripts/db-preflight.mjs && prisma db seed",
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset && node scripts/generate-soft-delete-relations.mjs",
     "env:init": "node scripts/init-env.mjs",
